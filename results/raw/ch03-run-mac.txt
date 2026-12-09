@@ -1,0 +1,86 @@
+# ch03: code/ch03-interrupts/run.sh, every run the chapter quotes. # Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1. Keys: 'h' at 2.5 s, 'i' and Enter at 3.5 s after QEMU starts (run.sh). Firmware banner cut by run.sh.
+== cargo run
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80200df0 (trap_entry)
+interrupts on: a tick every second; type a few keys
+tick 1 at time 10358730 (1.035 s), 10291 us late
+tick 2 at time 20356420 (2.035 s), 10060 us late
+key 0x68 'h'
+tick 3 at time 30364420 (3.036 s), 10860 us late
+key 0x69 'i'
+key 0x0d
+tick 4 at time 40357590 (4.035 s), 10177 us late
+tick 5 at time 50361540 (5.036 s), 10572 us late
+5 ticks, stopping
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-bad-access
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80200ba4 (trap_entry)
+exception: load access fault (scause 5)
+  sepc  = 0x80200910  the instruction
+  stval = 0x80000000  the address or the bits it used
+panic at kernel/src/trap.rs:83:9
+  unhandled exception
+[QEMU exit code 1, expected 1]
+== cargo run --features demo-bad-instruction
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80200bac (trap_entry)
+exception: illegal instruction (scause 2)
+  sepc  = 0x80201206  the instruction
+  stval = 0x0  the address or the bits it used
+panic at kernel/src/trap.rs:83:9
+  unhandled exception
+[QEMU exit code 1, expected 1]
+== test.sh
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80200c14 (trap_entry)
+test format_hex ... ok
+test format_padding ... ok
+test full_buffer_is_an_error ... ok
+test uart_is_ready ... ok
+test finisher_codes ... ok
+test breakpoint_trap_returns ... ok
+test time_counts_up ... ok
+selftest: 7 passed, 0 failed
+PASS: QEMU exit code 0
+== cargo run --features trap-cost
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x802010a8 (trap_entry)
+trap cost: 1000000 ebreak traps took 5776140 time counts
+trap cost: 1000000 empty calls took 1726860 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features trap-cost
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x802010a8 (trap_entry)
+trap cost: 1000000 ebreak traps took 6161860 time counts
+trap cost: 1000000 empty calls took 1774930 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features trap-cost
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x802010a8 (trap_entry)
+trap cost: 1000000 ebreak traps took 6042420 time counts
+trap cost: 1000000 empty calls took 1995880 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features trap-cost
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x802010a8 (trap_entry)
+trap cost: 1000000 ebreak traps took 6084440 time counts
+trap cost: 1000000 empty calls took 1748540 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features trap-cost
+dunlin 0.3.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x802010a8 (trap_entry)
+trap cost: 1000000 ebreak traps took 6322600 time counts
+trap cost: 1000000 empty calls took 1808200 time counts
+[QEMU exit code 0, expected 0]
+ch03: OK

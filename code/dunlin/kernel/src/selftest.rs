@@ -2,7 +2,7 @@
 //! reported in one fixed line, then QEMU exits with the result.
 
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
-use crate::{finisher, print, println};
+use crate::{finisher, print, println, timer, trap};
 use core::fmt::{self, Write};
 
 const TESTS: &[(&str, fn())] = &[
@@ -11,6 +11,8 @@ const TESTS: &[(&str, fn())] = &[
     ("full_buffer_is_an_error", full_buffer_is_an_error),
     ("uart_is_ready", uart_is_ready),
     ("finisher_codes", finisher_codes),
+    ("breakpoint_trap_returns", breakpoint_trap_returns),
+    ("time_counts_up", time_counts_up),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -82,4 +84,17 @@ fn uart_is_ready() {
 fn finisher_codes() {
     assert_eq!(finisher::encode(0), 0x5555);
     assert_eq!(finisher::encode(1), 0x0001_3333);
+}
+
+fn breakpoint_trap_returns() {
+    let before = trap::breakpoints();
+    // SAFETY: ebreak traps to trap_handler, which steps over it.
+    unsafe { core::arch::asm!("ebreak") };
+    assert_eq!(trap::breakpoints(), before + 1);
+}
+
+fn time_counts_up() {
+    let t0 = timer::now();
+    let t1 = timer::now();
+    assert!(t0 > 0 && t1 >= t0, "t0 = {t0}, t1 = {t1}");
 }

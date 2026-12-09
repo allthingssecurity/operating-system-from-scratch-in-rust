@@ -1,0 +1,9 @@
+# ch03: which instruction is sepc? demo-bad-access build. # Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
++riscv64-elf-gdb -batch -ex 'info symbol 0x80200910' -ex 'info line *0x80200910' -ex 'x/i 0x80200910' target/riscv64gc-unknown-none-elf/debug/dunlin
+kmain + 178 in section .text
+Line 2163 of "/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ptr/mod.rs" starts at address 0x80200910 <dunlin::kmain+178> and ends at 0x80200912 <dunlin::kmain+180>.
+   0x80200910 <dunlin::kmain+178>:	ld	a0,0(a0)
++lldb --batch -o 'image lookup --address 0x80200910' target/riscv64gc-unknown-none-elf/debug/dunlin
+               dunlin`kmain + 158 [inlined] <*const u64>::read_volatile at const_ptr.rs:1176:18
+               dunlin`kmain + 158 at main.rs:48:54
+## the same check for an M-mode CSR read (csrr t0, mstatus) in place of unimp, build not kept: stval = 0x300022f3, the instruction's bits; unimp (compressed, two zero bytes) gives stval = 0x0

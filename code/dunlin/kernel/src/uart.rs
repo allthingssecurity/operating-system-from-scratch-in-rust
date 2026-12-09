@@ -7,7 +7,14 @@ pub const UART0: usize = 0x1000_0000;
 
 /// Offsets of the two device registers we use (NS16550A data sheet).
 const THR: usize = 0; // transmit holding register: write a byte here
+const RBR: usize = 0; // receive buffer register: read a byte here
+const IER: usize = 1; // interrupt enable register
 const LSR: usize = 5; // line status register: read-only flags
+
+/// IER bit 0: interrupt when a received byte is waiting.
+const IER_RECEIVED: u8 = 1 << 0;
+/// LSR bit 0, "data ready": a received byte is waiting in RBR.
+const LSR_DATA_READY: u8 = 1 << 0;
 
 /// LSR bit 5, "transmit holding register empty": the UART can take
 /// another byte.
@@ -40,6 +47,23 @@ impl Uart {
         // LSR said it is empty, so this byte will not overwrite one
         // that has not gone out yet.
         unsafe { ((self.base + THR) as *mut u8).write_volatile(byte) };
+    }
+
+    /// Take one received byte, if one is waiting.
+    pub fn get(&mut self) -> Option<u8> {
+        if self.line_status() & LSR_DATA_READY == 0 {
+            return None;
+        }
+        // SAFETY: base + RBR is the receive register (virt.c), and LSR
+        // said a byte is waiting; reading it takes the byte out.
+        Some(unsafe { ((self.base + RBR) as *const u8).read_volatile() })
+    }
+
+    /// Ask the UART to raise its interrupt line when a byte arrives.
+    pub fn enable_receive_interrupt(&mut self) {
+        // SAFETY: base + IER is the interrupt enable register; bit 0
+        // asks for "received data" interrupts and nothing else.
+        unsafe { ((self.base + IER) as *mut u8).write_volatile(IER_RECEIVED) };
     }
 }
 

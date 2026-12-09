@@ -1,13 +1,20 @@
-//! dunlin, chapter 2: prints with `println!`, and when something goes
-//! wrong it says what and where, then stops QEMU with a failure code.
+//! dunlin, chapter 3: reacts. A timer interrupt prints a tick every
+//! second, a key press arrives as an interrupt and is printed back, and
+//! a fault is reported with what, where and which address.
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
 
+mod csr;
 mod finisher;
+mod keyboard;
 mod panic;
+mod plic;
 mod print;
+mod sbi;
 mod selftest;
+mod timer;
+mod trap;
 mod uart;
 
 use core::arch::global_asm;
@@ -29,10 +36,17 @@ extern "C" fn kmain() -> ! {
     println!("dunlin {}", env!("CARGO_PKG_VERSION"));
     let lsr = Uart::new(UART0).line_status();
     println!("uart: ns16550a at {UART0:#x}, line status {lsr:#04x}");
+    trap::init();
     if cfg!(feature = "demo-bad-instruction") {
         // SAFETY: none, on purpose: `unimp` is an instruction the
         // RISC-V specification promises will never be valid.
         unsafe { core::arch::asm!("unimp") };
+    }
+    if cfg!(feature = "demo-bad-access") {
+        // SAFETY: none, on purpose: 0x8000_0000 is the firmware's
+        // memory, which the firmware keeps from supervisor mode.
+        let x = unsafe { (0x8000_0000 as *const u64).read_volatile() };
+        println!("read {x:#x}"); // never printed
     }
     if cfg!(feature = "demo-bug") {
         show_line_status(lsr);
@@ -40,6 +54,20 @@ extern "C" fn kmain() -> ! {
     if cfg!(feature = "selftest") {
         selftest::run();
     }
+    if cfg!(feature = "trap-cost") {
+        trap::measure(1_000_000);
+        finisher::exit(0);
+    }
+    timer::start();
+    Uart::new(UART0).enable_receive_interrupt();
+    plic::enable(plic::UART0_IRQ);
+    trap::enable_interrupts();
+    println!("interrupts on: a tick every second; type a few keys");
+    while timer::ticks() < 5 {
+        // SAFETY: wfi only pauses the CPU until an interrupt is pending.
+        unsafe { core::arch::asm!("wfi") }; // sleep until an interrupt
+    }
+    println!("5 ticks, stopping");
     finisher::exit(0)
 }
 

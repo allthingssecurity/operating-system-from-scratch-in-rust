@@ -15,7 +15,7 @@ qemu-system-riscv64 -machine virt -nographic -bios default -m 128M -smp 1 \
 qemu=$!
 # dunlin switches the machine off by itself; if it has not after 30 s,
 # stop QEMU so the script never hangs.
-(sleep 30 && kill "$qemu" 2>/dev/null) &
+(sleep 30 && kill "$qemu") >/dev/null 2>&1 &
 watchdog=$!
 status=0
 wait "$qemu" || status=$?

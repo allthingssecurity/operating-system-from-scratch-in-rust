@@ -1,0 +1,19 @@
+# ch03: tick lateness, the same build booted three more times. # Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+## nice 0 and nice 19 (wfi in the wait loop, as in the chapter)
+nice 0: tick 1 at time 10261020 (1.026 s), 5325 us late
+nice 0: tick 2 at time 20266680 (2.026 s), 5891 us late
+nice 0: tick 3 at time 30258450 (3.025 s), 5068 us late
+nice 0: tick 4 at time 40260180 (4.026 s), 5241 us late
+nice 0: tick 5 at time 50261940 (5.026 s), 5417 us late
+nice 19: tick 1 at time 10257110 (1.025 s), 5346 us late
+nice 19: tick 2 at time 20263210 (2.026 s), 5956 us late
+nice 19: tick 3 at time 30255020 (3.025 s), 5137 us late
+nice 19: tick 4 at time 40256870 (4.025 s), 5322 us late
+nice 19: tick 5 at time 50258610 (5.025 s), 5496 us late
+## the wait loop changed for this run only: core::hint::spin_loop() instead of wfi (the CPU never sleeps)
+tick 1 at time 10263280 (1.026 s), 5591 us late
+tick 2 at time 20259810 (2.025 s), 5244 us late
+tick 3 at time 30261770 (3.026 s), 5440 us late
+tick 4 at time 40263640 (4.026 s), 5627 us late
+tick 5 at time 50266460 (5.026 s), 5909 us late
+## in results/raw/ch03-run-mac.txt (run.sh, nice 19): 10060 to 10860 us late. In a first trial run, not kept as a file: 2042 to 11015 us.

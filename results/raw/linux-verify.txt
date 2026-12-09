@@ -68,3 +68,18 @@ MIDELEG 0x1666, MEDELEG 0xf0b509.
 code/lab/linux-box.sh: `limactl create --containerd=none` (the template installs containerd by default; unused).
 code/lab/env.sh: QEMU_VERSION_LINUX=8.2.2, GDB_VERSION_LINUX=15.1.
 create + setup ran first time otherwise (apt qemu-system-misc gdb-multiarch, rustup 1.100.1 with the RISC-V target).
+
+## ch10 (tag ch10, run 2026-12-08)
+
+ch10: OK. After making every grep in code/ch10-network/run.sh and session.sh use -a (the same NUL-byte banner
+issue as [D]; the first attempt hung in session.sh's prompt count). Same ARP reply, 3 pings, fetch "Hello from the
+Mac.", curl 200 with 237 bytes, 404 for /missing.html, trace, selftest 33 passed. Load (5 boots each): debug
+median 235.5 req/s (189.2 to 247.7), release 461.5 (380.9 to 488.0). Full log: ch10-run-linux.txt.
+
+## ch11 (tag ch11, run 2026-12-08)
+
+First attempt: FAILED only because code/ch11-busybox/run.sh wrote lab/out/initramfs.cpio.gz without creating
+lab/out (it exists on the Mac from earlier work, not in a fresh checkout); fixed on main with mkdir -p. Second
+attempt (COMPARE_RUNS=3): ch11: OK. Same busybox sessions, vi, wget, selftest 35 passed. Comparison medians,
+dunlin against Linux 6.12.117: boot 0.130 vs 1.154 s, fork+exec+exit x200 9.120 vs 0.500 s, pipe 64 MiB 0.673 vs
+0.294 s, write 4 MiB 1.172 vs 0.011 s, read 4 MiB 0.406 vs 0.004 s. Full log: ch11-run-linux.txt.

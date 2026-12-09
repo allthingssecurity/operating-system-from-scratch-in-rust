@@ -31,7 +31,7 @@ SMOLTCP=${SMOLTCP:-0.14.0}               # 0BSD, MSRV 1.91; default-features off
 # --- Chapter 11: unmodified static busybox from Alpine Linux (riscv64) ---
 ALPINE=${ALPINE:-v3.25}
 BUSYBOX_STATIC=${BUSYBOX_STATIC:-1.38.0-r9}   # static-pie, BusyBox v1.38.0
-BUSYBOX_APK=${BUSYBOX_APK:-https://dl-cdn.alpinelinux.org/alpine/v$ALPINE/main/riscv64/busybox-static-$BUSYBOX_STATIC.apk}
+BUSYBOX_APK=${BUSYBOX_APK:-https://dl-cdn.alpinelinux.org/alpine/$ALPINE/main/riscv64/busybox-static-$BUSYBOX_STATIC.apk}
 BUSYBOX_SHA256=${BUSYBOX_SHA256:-d8b07317ed35e1eccdf4264e855d7546adb3f330e4166d6b60e8f6dd183fe508}
 CACHE=${CACHE:-$BOOK/code/lab/cache}     # downloads land here (not in git)
 

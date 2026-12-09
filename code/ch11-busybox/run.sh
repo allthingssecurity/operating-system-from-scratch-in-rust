@@ -89,6 +89,7 @@ echo "== test.sh"
 "$here/../ch02-printing/test.sh" | tail -4 || ok=0
 
 PREPARE_ONLY=1 "$here/session.sh" release "" || ok=0
+mkdir -p "$here/../lab/out"
 python3 -I "$here/initramfs.py" "$here/../lab/cache/busybox/bin/busybox.static" \
     "$here/../lab/out/initramfs.cpio.gz" || ok=0
 for system in linux dunlin; do

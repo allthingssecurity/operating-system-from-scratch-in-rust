@@ -29,7 +29,7 @@ done
 show() {  # show TITLE: dunlin's lines from the network card on
     echo "== $1"
     tr -d '\r' <"$log" | sed -n '/^net: virtio-net/,$p' |
-        grep -v '^qemu-system-riscv64: terminating on signal'
+        grep -av '^qemu-system-riscv64: terminating on signal'
     if [[ -s $host ]]; then
         echo "-- on this computer:"
         cat "$host"
@@ -45,11 +45,11 @@ session() {  # session TITLE PROFILE FEATURES LINE...
 }
 
 session "cargo run --features frame-demo" debug frame-demo
-grep -q '^net: ARP reply: 10.0.2.2 is at 52:55:0a:00:02:02' \
+grep -aq '^net: ARP reply: 10.0.2.2 is at 52:55:0a:00:02:02' \
     <(tr -d '\r' <"$log") || ok=0
 
 session "cargo run --features ping" debug ping exit
-[[ $(tr -d '\r' <"$log" | grep -c 'type 0 from 10.0.2.2, 19 bytes') == 3 ]] ||
+[[ $(tr -d '\r' <"$log" | grep -ac 'type 0 from 10.0.2.2, 19 bytes') == 3 ]] ||
     ok=0
 
 # A web server on this computer, for fetch: the machine reaches it as
@@ -66,16 +66,16 @@ session "fetch, then httpd and curl" debug "" \
     "@host curl -s -i http://localhost:8080/missing.html" "@sleep 1" "@stop"
 kill "$server"
 wait "$server" 2>/dev/null
-grep -q '^Hello from the Mac.$' <(tr -d '\r' <"$log") || ok=0
-grep -q '^<h1>Hello from dunlin</h1>$' "$host" || ok=0
-grep -q '^httpd: 10.0.2.2 GET /index.html: 200, 237 bytes$' \
+grep -aq '^Hello from the Mac.$' <(tr -d '\r' <"$log") || ok=0
+grep -aq '^<h1>Hello from dunlin</h1>$' "$host" || ok=0
+grep -aq '^httpd: 10.0.2.2 GET /index.html: 200, 237 bytes$' \
     <(tr -d '\r' <"$log") || ok=0
 
 DUNLIN_TRACE=sys session "DUNLIN_TRACE=sys: httpd, one request" debug "" \
     "httpd" "@wait ^httpd: listening" \
     "@host curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/" \
     "@sleep 1" "@stop"
-grep -q 'accept(3, ' <(tr -d '\r' <"$log") || ok=0
+grep -aq 'accept(3, ' <(tr -d '\r' <"$log") || ok=0
 cargo build --quiet # without the trace again
 
 echo "== test.sh"
@@ -88,7 +88,7 @@ for profile in debug release; do
             "@host python3 ../ch10-network/load.py http://localhost:8080/ 200" \
             "@stop"
         echo "== $profile: httpd -q, load.py 200"
-        grep '^load:' "$host" || ok=0
+        grep -a '^load:' "$host" || ok=0
     done
 done
 cargo build --quiet

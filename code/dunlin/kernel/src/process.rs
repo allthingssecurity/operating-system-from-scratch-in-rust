@@ -5,6 +5,7 @@
 
 use crate::exec;
 use crate::lock::SpinLock;
+use crate::open::Open;
 use crate::trap::{self, SPP, TrapFrame};
 use crate::{csr, files, paging, println, sched, space, trace};
 use alloc::vec::Vec;
@@ -15,6 +16,7 @@ struct Process {
     parent: usize, // 0 for the first: the kernel started it
     task: usize,   // its task in the scheduler
     exit_code: Option<i32>, // Some once it has ended
+    files: Vec<Option<Open>>, // chapter 8: its open files, from 3 on
 }
 
 struct Table {
@@ -36,6 +38,7 @@ impl Table {
             parent,
             task,
             exit_code: None,
+            files: Vec::new(),
         });
         pid
     }
@@ -47,6 +50,8 @@ impl Table {
 
 // Errors, with Linux's numbers.
 const ENOENT: isize = -2; // no program with that name
+const EIO: isize = -5; // the disk failed us
+const EACCES: isize = -13; // a directory, not a program
 const E2BIG: isize = -7; // too many arguments
 const ENOEXEC: isize = -8; // not a program we can load
 const ECHILD: isize = -10; // no child to wait for
@@ -73,12 +78,37 @@ pub fn parent() -> usize {
     TABLE.lock_irq().get(me).map_or(0, |p| p.parent)
 }
 
-/// Start the first process, pid 1, running the file `name` with
+/// Chapter 8: the running process's table of open files.
+pub fn files<T>(f: impl FnOnce(&mut Vec<Option<Open>>) -> T) -> T {
+    let me = current().expect("not a process");
+    f(&mut TABLE.lock_irq().get(me).unwrap().files)
+}
+
+/// A program's name for the scheduler, which keeps `&'static str`s:
+/// the last part of its path, kept once per distinct name.
+fn intern(path: &[u8]) -> &'static str {
+    static NAMES: SpinLock<Vec<&'static str>> = SpinLock::new(Vec::new());
+    let last = path.rsplit(|&c| c == b'/').next().unwrap_or(path);
+    let last = core::str::from_utf8(last).unwrap_or("?");
+    let mut names = NAMES.lock_irq();
+    if let Some(n) = names.iter().find(|n| **n == last) {
+        return n;
+    }
+    let n: &'static str = alloc::string::String::from(last).leak();
+    names.push(n);
+    n
+}
+
+/// Start the first process, pid 1, running the file at `path` with
 /// `args`. Returns its task, for the kernel to wait on.
-pub fn start_first(name: &'static str, args: &[&str]) -> usize {
+pub fn start_first(path: &str, args: &[&str]) -> usize {
     let args: Vec<Vec<u8>> = args.iter().map(|a| a.as_bytes().into()).collect();
-    let (name, bytes) = files::find(name.as_bytes()).expect("no such file");
-    let loaded = match exec::load(name, bytes, &args) {
+    let bytes = match files::read_all(path.as_bytes()) {
+        Ok(bytes) => bytes,
+        Err(e) => panic!("{path}: {e:?}"),
+    };
+    let name = intern(path.as_bytes());
+    let loaded = match exec::load(name, &bytes, &args) {
         Ok(loaded) => loaded,
         Err(e) => panic!("{name}: {e}"),
     };
@@ -128,7 +158,12 @@ pub fn fork(frame: &TrapFrame, flags: usize, stack: usize) -> isize {
     child.regs[10] = 0; // a0: fork's answer in the child
     let were_on = trap::interrupts_off();
     let task = sched::spawn_frame(name, child_root, child);
-    let pid = TABLE.lock().add(me, task);
+    let mut t = TABLE.lock();
+    let pid = t.add(me, task);
+    // Chapter 8: the child starts with a copy of the open-file table.
+    let files = t.get(me).unwrap().files.clone();
+    t.get(pid).unwrap().files = files;
+    drop(t);
     trap::restore_interrupts(were_on);
     if trace::on("proc") {
         println!(
@@ -164,10 +199,20 @@ pub fn exec(frame: &mut TrapFrame, path: usize, argv: usize) -> isize {
             Err(()) => return EFAULT,
         }
     }
-    let Some((name, bytes)) = files::find(&path) else {
-        return ENOENT;
+    // Chapter 8: the file comes from the disk. A path without a '/'
+    // in front starts at / anyway (there is no current directory).
+    let mut path = path;
+    if path.first() != Some(&b'/') {
+        path.insert(0, b'/');
+    }
+    let bytes = match files::read_all(&path) {
+        Ok(bytes) => bytes,
+        Err(files::Error::Disk) => return EIO,
+        Err(files::Error::IsDir) => return EACCES,
+        Err(_) => return ENOENT,
     };
-    let loaded = match exec::load(name, bytes, &args) {
+    let name = intern(&path);
+    let loaded = match exec::load(name, &bytes, &args) {
         Ok(loaded) => loaded,
         Err(exec::Error::ArgsTooLong) => return E2BIG,
         Err(e) => {
@@ -210,6 +255,7 @@ pub fn exit(code: i32) -> ! {
         let mut t = TABLE.lock();
         let p = t.get(me).unwrap();
         p.exit_code = Some(code);
+        p.files.clear(); // chapter 8: its files are closed
         let parent = p.parent;
         // Orphans: children of an ended process now belong to init.
         let mut orphans = false;

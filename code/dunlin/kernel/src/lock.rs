@@ -2,7 +2,8 @@
 //! it. Taking it is one atomic swap; a task that finds the flag already
 //! set tries again, in a loop, until the holder clears it.
 
-use crate::trap;
+use crate::{sched, trap};
+use alloc::collections::VecDeque;
 use core::cell::UnsafeCell;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -84,6 +85,47 @@ impl<T> Drop for Guard<'_, T> {
         self.lock.locked.store(0, Ordering::Release);
         if let Some(were_on) = self.irq {
             trap::restore_interrupts(were_on);
+        }
+    }
+}
+
+/// Chapter 8: a lock whose waiters sleep instead of spinning, for
+/// work that itself sleeps (a disk request takes many ticks). A
+/// waiter leaves the run queue and the holder wakes it on release.
+pub struct SleepLock {
+    state: SpinLock<(bool, VecDeque<usize>)>, // held? who waits
+}
+
+impl SleepLock {
+    pub const fn new() -> Self {
+        SleepLock {
+            state: SpinLock::new((false, VecDeque::new())),
+        }
+    }
+
+    pub fn acquire(&self) {
+        loop {
+            // Look and sleep with interrupts off, as keyboard::wait does.
+            let were_on = trap::interrupts_off();
+            let mut s = self.state.lock();
+            if !s.0 {
+                s.0 = true;
+                drop(s);
+                trap::restore_interrupts(were_on);
+                return;
+            }
+            s.1.push_back(sched::current());
+            drop(s);
+            sched::block();
+            trap::restore_interrupts(were_on);
+        }
+    }
+
+    pub fn release(&self) {
+        let mut s = self.state.lock_irq();
+        s.0 = false;
+        if let Some(next) = s.1.pop_front() {
+            sched::wake(next);
         }
     }
 }

@@ -3,7 +3,7 @@
 # (WRITERS.md, "dunlin: the design every chapter builds on").
 [workspace]
 resolver = "3"
-members = ["kernel", "elf", "user"]
+members = ["kernel", "elf", "fs", "user"]
 default-members = ["kernel"]
 
 [workspace.package]

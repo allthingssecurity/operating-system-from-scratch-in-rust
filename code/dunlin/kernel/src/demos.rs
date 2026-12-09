@@ -1,10 +1,12 @@
-//! Chapters 5 and 6's runs, one per cargo feature (see Cargo.toml).
+//! Chapters 5, 6 and 8's runs, one per cargo feature (see Cargo.toml).
 
+use crate::frame::FRAME;
 use crate::keyboard::{self, Key};
 use crate::lock::{self, SpinLock};
 use crate::sched::{self, set_preemption, spawn, wait, yield_now};
 use crate::timer::{self, TIMEBASE, busy, now};
-use crate::{println, programs, user};
+use crate::{finisher, println, programs, user, virtio};
+use alloc::format;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -312,4 +314,94 @@ pub fn syscall_cost() {
         t1 - t0
     );
     crate::trap::measure(1_000_000);
+}
+
+/// Chapter 8: sector 0 as the Mac wrote it, then sector 1: what an
+/// earlier boot left there, and a new line written over it.
+pub fn disk_demo() {
+    let mut sector = [0u8; virtio::SECTOR];
+    virtio::read(0, &mut sector).expect("read sector 0");
+    println!("disk: sector 0: {}", Text(&sector));
+    virtio::read(1, &mut sector).expect("read sector 1");
+    println!("disk: sector 1: {}", Text(&sector));
+    // "dunlin was here: boot N": N one more than what we found.
+    let prefix = b"dunlin was here: boot ";
+    let boot = match sector.strip_prefix(&prefix[..]) {
+        Some(rest) => rest
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .fold(0, |n, &c| n * 10 + (c - b'0') as u32),
+        None => 0,
+    } + 1;
+    let line = format!("dunlin was here: boot {boot}");
+    sector.fill(0);
+    sector[..line.len()].copy_from_slice(line.as_bytes());
+    virtio::write(1, &sector).expect("write sector 1");
+    let mut back = [0u8; virtio::SECTOR];
+    virtio::read(1, &mut back).expect("read sector 1 again");
+    println!("disk: wrote sector 1, read it back: {}", Text(&back));
+    finisher::exit(if back == sector { 0 } else { 1 })
+}
+
+/// The printable start of a sector, and how many 0 bytes follow it.
+struct Text<'a>(&'a [u8]);
+
+impl core::fmt::Display for Text<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        let len = self.0.iter().position(|&c| c == 0).unwrap_or(self.0.len());
+        let zeros = self.0[len..].iter().filter(|&&c| c == 0).count();
+        write!(f, "\"")?;
+        for &c in &self.0[..len] {
+            if c.is_ascii_graphic() || c == b' ' {
+                write!(f, "{}", c as char)?;
+            } else {
+                write!(f, "\\x{c:02x}")?;
+            }
+        }
+        write!(f, "\", then {zeros} zero bytes")
+    }
+}
+
+/// Chapter 8: how fast the disk is, as QEMU emulates it. Read the
+/// first 8 MiB one sector per request, then 8 sectors (4 KiB) per
+/// request; then write 1 MiB, 4 KiB per request, at the end of the
+/// disk. Times in `time` counts (10 per microsecond).
+pub fn disk_cost() {
+    let mut buf = [0u8; FRAME];
+    let total: u64 = 8 << 20;
+    let disk = virtio::sectors() * virtio::SECTOR as u64;
+    assert!(
+        disk >= 2 * total,
+        "disk-cost wants a disk of 16 MiB or more"
+    );
+    for per in [1u64, 8] {
+        let len = (per as usize) * virtio::SECTOR;
+        let n = total / len as u64;
+        let t0 = timer::now();
+        for i in 0..n {
+            virtio::read(i * per, &mut buf[..len]).expect("read");
+        }
+        report("read", n, len, timer::now() - t0);
+    }
+    let n = (1 << 20) / FRAME as u64;
+    let start = virtio::sectors() - n * 8;
+    let t0 = timer::now();
+    for i in 0..n {
+        virtio::write(start + i * 8, &buf).expect("write");
+    }
+    report("write", n, FRAME, timer::now() - t0);
+    finisher::exit(0)
+}
+
+fn report(what: &str, n: u64, len: usize, counts: u64) {
+    let bytes = n * len as u64;
+    // MB/s = bytes / (counts / 10^7) / 10^6, in tenths.
+    let tenths = bytes * 100 / counts;
+    println!(
+        "disk cost: {what} {n} x {len} bytes in {counts} time counts: \
+         {}.{} MB/s, {} counts per request",
+        tenths / 10,
+        tenths % 10,
+        counts / n
+    );
 }

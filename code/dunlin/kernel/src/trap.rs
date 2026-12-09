@@ -2,7 +2,7 @@
 //! `trap_entry`, which saves every register, calls `trap_handler`,
 //! puts the registers back and returns with `sret`.
 
-use crate::{csr, plic, println, syscall, timer, user};
+use crate::{csr, plic, println, syscall, timer, user, virtio};
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -150,6 +150,7 @@ fn external() {
     match source {
         0 => {} // nothing waiting after all
         plic::UART0_IRQ => crate::keyboard::on_interrupt(),
+        s if s == virtio::irq() => virtio::on_interrupt(), // chapter 8
         _ => println!("interrupt from unknown source {source}"),
     }
     if source != 0 {

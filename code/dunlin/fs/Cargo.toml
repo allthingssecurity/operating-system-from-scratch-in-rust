@@ -1,0 +1,11 @@
+[package]
+name = "fs"
+version = "0.8.0"
+edition.workspace = true
+license.workspace = true
+
+# The layout of dunlin's filesystem on the disk: the kernel reads it,
+# the host tool mkfs (code/dunlin-host) writes it, and `cargo test`
+# checks it on your computer (code/ch08-disk/README.md).
+[lib]
+bench = false

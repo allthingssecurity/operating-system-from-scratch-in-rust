@@ -1,0 +1,9 @@
+# Tools that run on your computer, not on dunlin: code/dunlin/.cargo
+# builds everything in that workspace for RISC-V, so these live here.
+[workspace]
+resolver = "3"
+members = ["mkfs"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"

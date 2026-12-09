@@ -3,6 +3,7 @@
 //! `ecall`, and finds the answer in a0. The numbers are the ones Linux
 //! uses on RISC-V (its include/uapi/asm-generic/unistd.h).
 
+use crate::open::{self, CLOSE, FSTAT, GETDENTS64, LSEEK, OPENAT, READ};
 use crate::trap::TrapFrame;
 use crate::{print, println, process, sched, trace, user};
 
@@ -28,6 +29,13 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
     let id = sched::current();
     let (name, result) = match n {
         WRITE => ("write", write(a0, a1, a2)),
+        // Chapter 8: files.
+        OPENAT => ("openat", open::openat(a0 as isize, a1, a2)),
+        CLOSE => ("close", open::close(a0)),
+        GETDENTS64 => ("getdents64", open::getdents64(a0, a1, a2)),
+        LSEEK => ("lseek", open::lseek(a0, a1 as isize, a2)),
+        READ => ("read", open::read(a0, a1, a2)),
+        FSTAT => ("fstat", open::fstat(a0, a1)),
         EXIT => exit(id, a0 as i32),
         SCHED_YIELD => {
             sched::yield_now();
@@ -48,6 +56,21 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
             SCHED_YIELD | GETPID => {
                 println!("[trace sys] task {id} {name}() = {result}")
             }
+            OPENAT => {
+                let (_, root, ..) = sched::task(id);
+                let path = crate::space::read_str(root, a1, 256);
+                let path = path.unwrap_or_default();
+                let path = core::str::from_utf8(&path).unwrap_or("?");
+                println!(
+                    "[trace sys] task {id} openat({}, \"{path}\", {a2:#o}) \
+                     = {result}",
+                    a0 as isize
+                )
+            }
+            CLOSE => println!("[trace sys] task {id} close({a0}) = {result}"),
+            READ | GETDENTS64 | LSEEK | FSTAT => println!(
+                "[trace sys] task {id} {name}({a0}, {a1:#x}, {a2}) = {result}"
+            ),
             _ => println!("[trace sys] task {id} call {n} = {result}"),
         }
     }
@@ -55,10 +78,13 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
 }
 
 /// write(1, buf, len): put `len` bytes from the program's `buf` on the
-/// console. 1 is the only place we can write to.
+/// console. Chapter 8: any other number is an open file's.
 fn write(to: usize, buf: usize, len: usize) -> isize {
     if to != 1 {
-        return BAD_TARGET;
+        if process::current().is_none() {
+            return BAD_TARGET; // not a process: it has no open files
+        }
+        return open::write(to, buf, len);
     }
     match user::read(buf, len, print::bytes) {
         Ok(()) => len as isize,

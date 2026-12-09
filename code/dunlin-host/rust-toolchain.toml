@@ -1,0 +1,5 @@
+# The same stable Rust as code/dunlin, for your computer only.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

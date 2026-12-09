@@ -11,7 +11,13 @@ use core::fmt::{self, Write};
 
 // The numbers Linux gives these calls on riscv64
 // (include/uapi/asm-generic/unistd.h).
+const OPENAT: usize = 56;
+const CLOSE: usize = 57;
+const GETDENTS64: usize = 61;
+const LSEEK: usize = 62;
+const READ: usize = 63;
 const WRITE: usize = 64;
+const FSTAT: usize = 80;
 const EXIT: usize = 93;
 const GETPID: usize = 172;
 const GETPPID: usize = 173;
@@ -34,6 +40,72 @@ fn syscall(n: usize, args: [usize; 4]) -> isize {
 
 pub fn write(fd: usize, bytes: &[u8]) -> isize {
     syscall(WRITE, [fd, bytes.as_ptr() as usize, bytes.len(), 0])
+}
+
+// Chapter 8: files. openat's flags, as Linux numbers them.
+pub const O_RDONLY: usize = 0;
+pub const O_WRONLY: usize = 1;
+pub const O_RDWR: usize = 2;
+pub const O_CREAT: usize = 0o100;
+pub const O_TRUNC: usize = 0o1000;
+pub const O_APPEND: usize = 0o2000;
+pub const O_DIRECTORY: usize = 0o200000;
+const AT_FDCWD: isize = -100;
+
+/// Open the file at `path`: its number (3 or more), or an error.
+pub fn open(path: &CStr, flags: usize) -> isize {
+    let path = path.as_ptr() as usize;
+    syscall(OPENAT, [AT_FDCWD as usize, path, flags, 0o644])
+}
+
+pub fn close(fd: usize) -> isize {
+    syscall(CLOSE, [fd, 0, 0, 0])
+}
+
+/// Read up to `buf.len()` bytes: how many came (0 at the end).
+pub fn read(fd: usize, buf: &mut [u8]) -> isize {
+    syscall(READ, [fd, buf.as_mut_ptr() as usize, buf.len(), 0])
+}
+
+/// Move the file's offset; whence 0 = from the start, 2 = the end.
+pub fn lseek(fd: usize, offset: isize, whence: usize) -> isize {
+    syscall(LSEEK, [fd, offset as usize, whence, 0])
+}
+
+/// What fstat tells us (a few fields of Linux's struct stat).
+pub struct Stat {
+    pub inode: u64,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+pub fn fstat(fd: usize) -> Result<Stat, isize> {
+    let mut st = [0u64; 16]; // 128 bytes
+    let r = syscall(FSTAT, [fd, st.as_mut_ptr() as usize, 0, 0]);
+    if r < 0 {
+        return Err(r);
+    }
+    Ok(Stat {
+        inode: st[1],
+        is_dir: (st[2] as u32) & 0o170000 == 0o040000, // st_mode
+        size: st[6],
+    })
+}
+
+/// Directory entries, packed into `buf` as Linux's linux_dirent64:
+/// how many bytes were filled (0 at the end).
+pub fn getdents64(fd: usize, buf: &mut [u8]) -> isize {
+    syscall(GETDENTS64, [fd, buf.as_mut_ptr() as usize, buf.len(), 0])
+}
+
+/// One entry from a getdents64 buffer, and where the next one starts.
+pub fn next_dirent(buf: &[u8], at: usize) -> (u64, &str, usize) {
+    let word = |i: usize| u64::from_le_bytes(buf[i..i + 8].try_into().unwrap());
+    let reclen = u16::from_le_bytes([buf[at + 16], buf[at + 17]]) as usize;
+    let name = &buf[at + 19..at + reclen];
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let name = core::str::from_utf8(&name[..len]).unwrap_or("?");
+    (word(at), name, at + reclen)
 }
 
 pub fn exit(code: i32) -> ! {
@@ -151,6 +223,29 @@ pub struct Line {
     len: usize,
 }
 
+impl Line {
+    pub fn new() -> Line {
+        Line {
+            buf: [0; 200],
+            len: 0,
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(self.as_bytes()).unwrap_or("?")
+    }
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Line::new()
+    }
+}
+
 impl Write for Line {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let n = s.len().min(self.buf.len() - self.len);
@@ -161,10 +256,7 @@ impl Write for Line {
 }
 
 pub fn _print(args: fmt::Arguments) {
-    let mut line = Line {
-        buf: [0; 200],
-        len: 0,
-    };
+    let mut line = Line::new();
     let _ = line.write_fmt(args);
     write(1, &line.buf[..line.len]);
 }

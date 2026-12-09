@@ -1,8 +1,9 @@
-//! dunlin, chapter 7: processes. A user program is an ELF file that
-//! the loader maps into a new address space; a process is that space,
-//! one task and a record (an id, a parent, an exit code), made and
-//! ended by fork, exec, exit and wait. (Chapter 6's user mode, chapter
-//! 5's tasks, chapter 4's memory and chapter 3's traps are underneath.)
+//! dunlin, chapter 8: a disk and a filesystem. A virtio block device
+//! holds numbered sectors; dunlin's filesystem on it holds named files
+//! and directories, read and written by programs through system calls,
+//! and /bin holds the programs exec runs. (Chapter 7's processes,
+//! chapter 6's user mode, chapter 5's tasks, chapter 4's memory and
+//! chapter 3's traps are underneath.)
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
@@ -20,6 +21,7 @@ mod heap;
 mod keyboard;
 mod lock;
 mod memory;
+mod open;
 mod paging;
 mod panic;
 mod plic;
@@ -37,6 +39,7 @@ mod trace;
 mod trap;
 mod uart;
 mod user;
+mod virtio;
 
 use core::arch::global_asm;
 use frame::FRAME;
@@ -98,6 +101,18 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
     Uart::new(UART0).enable_receive_interrupt();
     plic::enable(plic::UART0_IRQ);
     trap::enable_interrupts();
+    // Chapter 8: the disk, and the filesystem on it.
+    if let Some(irq) = virtio::init() {
+        plic::enable(irq);
+        if cfg!(feature = "disk-demo") {
+            demos::disk_demo();
+        } else if cfg!(feature = "disk-cost") {
+            demos::disk_cost();
+        }
+        if let Err(e) = files::mount() {
+            println!("fs: no dunlin filesystem on the disk: {e:?}");
+        }
+    }
     if cfg!(feature = "selftest") {
         selftest::run();
     }
@@ -135,14 +150,14 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
     finisher::exit(0)
 }
 
-/// Start the first process from the file `init` (or `cost`, for the
-/// fork-cost feature), wait for it, and end the machine with its exit
-/// code. Before and after: how many frames are free.
+/// Start the first process from the file /bin/init (or /bin/cost, for
+/// the fork-cost feature), wait for it, and end the machine with its
+/// exit code. Before and after: how many frames are free.
 fn run_init() -> ! {
     let name = if cfg!(feature = "fork-cost") {
-        "cost"
+        "/bin/cost"
     } else {
-        "init"
+        "/bin/init"
     };
     // User mode may read `time` (scounteren bit 1, TM): cost uses it.
     csr::set!("scounteren", 1 << 1); // SAFETY: a counter, read only

@@ -12,5 +12,10 @@ runner = [
     "-bios", "default",  # run QEMU's own firmware (OpenSBI) first
     "-m", "128M",        # 128 MiB of RAM, from 0x8000_0000
     "-smp", "1",         # one CPU
+    # Chapter 8: a disk. QEMU's virtio slots speak the old (legacy)
+    # version unless told otherwise; the file is target/disk.img.
+    "-global", "virtio-mmio.force-legacy=false",
+    "-drive", "file=target/disk.img,if=none,format=raw,id=disk",
+    "-device", "virtio-blk-device,drive=disk",
     "-kernel",           # ... and load our program
 ]

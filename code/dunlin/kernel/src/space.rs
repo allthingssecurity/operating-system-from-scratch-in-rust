@@ -138,6 +138,16 @@ fn read_byte(root: usize, va: usize) -> Result<u8, ()> {
     Ok(unsafe { ((f + (va & (FRAME - 1))) as *const u8).read() })
 }
 
+/// Chapter 8: `len` bytes from the program's address `va`, if the
+/// program may read every one of them (the data of a write to a file).
+pub fn read_user(root: usize, va: usize, len: usize) -> Result<Vec<u8>, ()> {
+    let mut bytes = Vec::with_capacity(len);
+    for i in 0..len {
+        bytes.push(read_byte(root, va.checked_add(i).ok_or(())?)?);
+    }
+    Ok(bytes)
+}
+
 /// The 8-byte word at `va` (a pointer in an argv array).
 pub fn read_word(root: usize, va: usize) -> Result<usize, ()> {
     let mut b = [0u8; 8];

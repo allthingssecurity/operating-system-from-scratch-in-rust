@@ -1,0 +1,46 @@
+# ch08: disk cost, --features disk-cost, debug build, 5 boots per QEMU cache mode, from results/raw/ch08-run-mac.txt
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 -global virtio-mmio.force-legacy=false
+#   -drive file=target/cost.img,if=none,format=raw,id=disk[,cache=unsafe] -device virtio-blk-device,drive=disk
+# target/cost.img: 16 MiB of zeros made by dd just before the runs, so it sits in the Mac's page cache: reads
+# come from the Mac's RAM, not its SSD. QEMU is an emulator (TCG, no -icount); one time count = 100 ns.
+# One request at a time; reads: the first 8 MiB; writes: the last 1 MiB. MB/s = 10^6 bytes per second.
+
+default cache (writeback): read 512 bytes per request: 17.8 MB/s median (min 17.4, max 18.3); 286 counts per request median (min 279, max 293) = 28.6 us
+default cache (writeback): read 4096 bytes per request: 138.4 MB/s median (min 113.9, max 139.8); 295 counts per request median (min 292, max 359) = 29.5 us
+default cache (writeback): write 4096 bytes per request: 69.4 MB/s median (min 67.3, max 72.3); 589 counts per request median (min 566, max 608) = 58.9 us
+cache=unsafe: read 512 bytes per request: 17.5 MB/s median (min 16.9, max 18.6); 291 counts per request median (min 274, max 302) = 29.1 us
+cache=unsafe: read 4096 bytes per request: 139.7 MB/s median (min 136.4, max 147.5); 293 counts per request median (min 277, max 300) = 29.3 us
+cache=unsafe: write 4096 bytes per request: 116.5 MB/s median (min 113.1, max 134.3); 351 counts per request median (min 304, max 362) = 35.1 us
+
+# the raw lines
+default cache (writeback): disk cost: read 16384 x 512 bytes in 4807850 time counts: 17.4 MB/s, 293 counts per request
+default cache (writeback): disk cost: read 2048 x 4096 bytes in 605760 time counts: 138.4 MB/s, 295 counts per request
+default cache (writeback): disk cost: write 256 x 4096 bytes in 153190 time counts: 68.4 MB/s, 598 counts per request
+default cache (writeback): disk cost: read 16384 x 512 bytes in 4699700 time counts: 17.8 MB/s, 286 counts per request
+default cache (writeback): disk cost: read 2048 x 4096 bytes in 736350 time counts: 113.9 MB/s, 359 counts per request
+default cache (writeback): disk cost: write 256 x 4096 bytes in 145030 time counts: 72.3 MB/s, 566 counts per request
+default cache (writeback): disk cost: read 16384 x 512 bytes in 4743860 time counts: 17.6 MB/s, 289 counts per request
+default cache (writeback): disk cost: read 2048 x 4096 bytes in 600930 time counts: 139.5 MB/s, 293 counts per request
+default cache (writeback): disk cost: write 256 x 4096 bytes in 145960 time counts: 71.8 MB/s, 570 counts per request
+default cache (writeback): disk cost: read 16384 x 512 bytes in 4694950 time counts: 17.8 MB/s, 286 counts per request
+default cache (writeback): disk cost: read 2048 x 4096 bytes in 610590 time counts: 137.3 MB/s, 298 counts per request
+default cache (writeback): disk cost: write 256 x 4096 bytes in 155760 time counts: 67.3 MB/s, 608 counts per request
+default cache (writeback): disk cost: read 16384 x 512 bytes in 4582950 time counts: 18.3 MB/s, 279 counts per request
+default cache (writeback): disk cost: read 2048 x 4096 bytes in 599970 time counts: 139.8 MB/s, 292 counts per request
+default cache (writeback): disk cost: write 256 x 4096 bytes in 150890 time counts: 69.4 MB/s, 589 counts per request
+cache=unsafe: disk cost: read 16384 x 512 bytes in 4708600 time counts: 17.8 MB/s, 287 counts per request
+cache=unsafe: disk cost: read 2048 x 4096 bytes in 602890 time counts: 139.1 MB/s, 294 counts per request
+cache=unsafe: disk cost: write 256 x 4096 bytes in 78020 time counts: 134.3 MB/s, 304 counts per request
+cache=unsafe: disk cost: read 16384 x 512 bytes in 4494640 time counts: 18.6 MB/s, 274 counts per request
+cache=unsafe: disk cost: read 2048 x 4096 bytes in 568550 time counts: 147.5 MB/s, 277 counts per request
+cache=unsafe: disk cost: write 256 x 4096 bytes in 84020 time counts: 124.8 MB/s, 328 counts per request
+cache=unsafe: disk cost: read 16384 x 512 bytes in 4959950 time counts: 16.9 MB/s, 302 counts per request
+cache=unsafe: disk cost: read 2048 x 4096 bytes in 600180 time counts: 139.7 MB/s, 293 counts per request
+cache=unsafe: disk cost: write 256 x 4096 bytes in 90330 time counts: 116.0 MB/s, 352 counts per request
+cache=unsafe: disk cost: read 16384 x 512 bytes in 4926880 time counts: 17.0 MB/s, 300 counts per request
+cache=unsafe: disk cost: read 2048 x 4096 bytes in 579310 time counts: 144.8 MB/s, 282 counts per request
+cache=unsafe: disk cost: write 256 x 4096 bytes in 89990 time counts: 116.5 MB/s, 351 counts per request
+cache=unsafe: disk cost: read 16384 x 512 bytes in 4782280 time counts: 17.5 MB/s, 291 counts per request
+cache=unsafe: disk cost: read 2048 x 4096 bytes in 614910 time counts: 136.4 MB/s, 300 counts per request
+cache=unsafe: disk cost: write 256 x 4096 bytes in 92700 time counts: 113.1 MB/s, 362 counts per request

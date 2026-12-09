@@ -1,0 +1,2 @@
+Hello from a file on the disk.
+It was made on the Mac by mkfs.

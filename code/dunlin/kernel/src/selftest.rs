@@ -2,12 +2,12 @@
 //! reported in one fixed line, then QEMU exits with the result.
 
 use crate::frame::{self, FRAME};
-use crate::lock::SpinLock;
+use crate::lock::{SleepLock, SpinLock};
 use crate::paging::{self, R, U, W, X};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
 use crate::{
-    exec, files, finisher, heap, print, println, sched, space, timer, trap,
-    user,
+    exec, finisher, heap, print, println, sched, space, timer, trap, user,
+    virtio,
 };
 use alloc::{boxed::Box, format, vec::Vec};
 use core::fmt::{self, Write};
@@ -42,6 +42,8 @@ const TESTS: &[(&str, fn())] = &[
     ("loader_maps_each_segment", loader_maps_each_segment),
     ("loader_refuses_a_bad_file", loader_refuses_a_bad_file),
     ("argv_is_on_the_new_stack", argv_is_on_the_new_stack),
+    ("virtio_slots_are_mapped", virtio_slots_are_mapped),
+    ("sleep_lock_sleeps_and_wakes", sleep_lock_sleeps_and_wakes),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -259,9 +261,23 @@ fn bad_pointers_are_refused() {
     assert!(user::read(usize::MAX - 8, 16, ignore).is_err()); // wraps
 }
 
+/// Chapter 8: exec reads programs from the disk, which the self-tests
+/// do not need; the loader's tests use two programs built in.
+fn program(name: &str) -> (&'static str, &'static [u8]) {
+    macro_rules! bytes {
+        ($name:literal) => {
+            include_bytes!(concat!(env!("USER_PROGRAMS"), "/", $name))
+        };
+    }
+    match name {
+        "init" => ("init", bytes!("init")),
+        _ => ("args", bytes!("args")),
+    }
+}
+
 fn loader_maps_each_segment() {
     let free = frame::free_count();
-    let (name, bytes) = files::find(b"init").unwrap();
+    let (name, bytes) = program("init");
     let loaded = exec::load(name, bytes, &[]).unwrap();
     let flags =
         |va| paging::walk(loaded.root, va, false).unwrap() & (R | W | X | U);
@@ -273,7 +289,7 @@ fn loader_maps_each_segment() {
 }
 
 fn loader_refuses_a_bad_file() {
-    let (_, bytes) = files::find(b"init").unwrap();
+    let (_, bytes) = program("init");
     let mut bad = Vec::from(bytes);
     bad[0x12] = 62; // machine 62: x86-64
     let free = frame::free_count(); // (after the Vec: the heap grows)
@@ -283,7 +299,7 @@ fn loader_refuses_a_bad_file() {
 }
 
 fn argv_is_on_the_new_stack() {
-    let (name, bytes) = files::find(b"args").unwrap();
+    let (name, bytes) = program("args");
     let args = [Vec::from(b"args"), Vec::from(b"hi")];
     let loaded = exec::load(name, bytes, &args).unwrap();
     let word = |va| space::read_word(loaded.root, va).unwrap();
@@ -293,4 +309,38 @@ fn argv_is_on_the_new_stack() {
     assert_eq!(hi.unwrap(), b"hi"); // argv[1]
     assert_eq!(word(loaded.sp + 24), 0); // the end of argv
     space::free(loaded.root);
+}
+
+fn virtio_slots_are_mapped() {
+    for slot in 0..virtio::SLOTS {
+        let va = virtio::FIRST_SLOT + slot * FRAME;
+        let pte = paging::walk(paging::root(), va, false).unwrap();
+        assert_eq!(paging::pte_address(pte), va); // at its own address
+        assert_eq!(pte & (R | W | X | U), R | W); // the kernel's only
+    }
+}
+
+static SLEEPY: SleepLock = SleepLock::new();
+
+/// t1 takes the lock and yields while holding it; t2 finds it taken
+/// and sleeps; t1 lets go, which wakes t2. Order: 1, 2 waits, 1 done,
+/// 2 in.
+fn sleep_lock_sleeps_and_wakes() {
+    RAN.store(0, Relaxed);
+    let t1 = sched::spawn("t1", || {
+        SLEEPY.acquire();
+        RAN.store(1, Relaxed);
+        sched::yield_now(); // t2 runs and must sleep
+        sched::yield_now();
+        RAN.store(RAN.load(Relaxed) * 10 + 3, Relaxed);
+        SLEEPY.release();
+    });
+    let t2 = sched::spawn("t2", || {
+        RAN.store(RAN.load(Relaxed) * 10 + 2, Relaxed);
+        SLEEPY.acquire(); // asleep until t1 releases
+        RAN.store(RAN.load(Relaxed) * 10 + 4, Relaxed);
+        SLEEPY.release();
+    });
+    sched::wait(&[t1, t2]);
+    assert_eq!(RAN.load(Relaxed), 1234);
 }

@@ -4,7 +4,7 @@
 use crate::dtb::DeviceTree;
 use crate::frame::{self, FRAME};
 use crate::paging::{self, R, W, X};
-use crate::{heap, println, timer, uart};
+use crate::{heap, println, timer, uart, virtio};
 use alloc::{boxed::Box, string::String, vec::Vec};
 
 // Addresses the linker script (linker.ld) defines. Only their
@@ -72,6 +72,11 @@ pub fn init(dtb: usize) {
     paging::map_range(root, end, ram_end, R | W); // frames, tree
     for device in DEVICES {
         paging::map(root, device, device, R | W);
+    }
+    // Chapter 8: the eight virtio slots, where the disk may be.
+    for slot in 0..virtio::SLOTS {
+        let page = virtio::FIRST_SLOT + slot * FRAME;
+        paging::map(root, page, page, R | W);
     }
     println!(
         "paging: {} frames of page tables, root at {root:#x}",

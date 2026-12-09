@@ -1,0 +1,461 @@
+# ch08: code/ch08-disk/run.sh (nice 10), every run the chapter quotes, in order.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 -global virtio-mmio.force-legacy=false -drive file=IMAGE,if=none,format=raw,id=disk[,cache=unsafe] -device virtio-blk-device,drive=disk (TCG, no -icount). One time count = 100 ns (10 MHz).
+== cargo test -p fs --target aarch64-apple-darwin
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== printf 'hello from the Mac' | dd of=target/disk.img bs=1048576 conv=sync
+== cargo run --features disk-demo (disk target/disk.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027b000; the disk has 2048 sectors (1024 KiB)
+disk: sector 0: "hello from the Mac", then 494 zero bytes
+disk: sector 1: "", then 512 zero bytes
+disk: wrote sector 1, read it back: "dunlin was here: boot 1", then 489 zero bytes
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-demo (disk target/disk.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027b000; the disk has 2048 sectors (1024 KiB)
+disk: sector 0: "hello from the Mac", then 494 zero bytes
+disk: sector 1: "dunlin was here: boot 1", then 489 zero bytes
+disk: wrote sector 1, read it back: "dunlin was here: boot 2", then 489 zero bytes
+[QEMU exit code 0, expected 0]
+== mkfs target/disk.img target/files
+mkfs: ../dunlin/target/disk.img: 8 MiB, 2048 blocks of 4096 bytes
+mkfs: block 0 superblock, block 1 bitmap, blocks 2-3 inodes (128), blocks 4-2047 data
+/                inode   1  directory
+/bin             inode   2  directory
+/bin/args        inode   3  file, 16376 bytes, 4 blocks
+/bin/cat         inode   4  file, 20800 bytes, 6 blocks
+/bin/cost        inode   5  file, 20880 bytes, 6 blocks
+/bin/init        inode   6  file, 20408 bytes, 5 blocks
+/bin/ls          inode   7  file, 26344 bytes, 7 blocks
+/bin/note        inode   8  file, 16848 bytes, 5 blocks
+/bin/nothing     inode   9  file, 15592 bytes, 4 blocks
+/bin/tree        inode  10  file, 20640 bytes, 6 blocks
+/hello.txt       inode  11  file, 63 bytes, 1 block
+mkfs: 11 inodes and 50 blocks used, 1998 blocks free
+== cargo run (disk target/disk.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x80279000; the disk has 16384 sectors (8192 KiB)
+fs: 2048 blocks of 4096 bytes: bitmap at 1, 128 inodes at 2-3, data from 4
+main: starting /bin/init as pid 1; 32129 frames free
+init: ls /
+   2     256  bin/
+  11      63  hello.txt
+init: ls /bin
+   3   16376  args
+   4   20800  cat
+   5   20880  cost
+   6   20408  init
+   7   26344  ls
+   8   16848  note
+   9   15592  nothing
+  10   20640  tree
+init: cat /hello.txt
+Hello from a file on the disk.
+It was made on the Mac by mkfs.
+init: note
+note: /notes.txt had 0 lines; wrote 7 bytes
+init: cat /notes.txt
+note 1
+main: /bin/init exited with code 0
+main: 32107 frames free; 22 fewer, and the heap grew by 22 pages
+[QEMU exit code 0, expected 0]
+== cargo run (disk target/disk.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x80279000; the disk has 16384 sectors (8192 KiB)
+fs: 2048 blocks of 4096 bytes: bitmap at 1, 128 inodes at 2-3, data from 4
+main: starting /bin/init as pid 1; 32129 frames free
+init: ls /
+   2     256  bin/
+  11      63  hello.txt
+  12       7  notes.txt
+init: ls /bin
+   3   16376  args
+   4   20800  cat
+   5   20880  cost
+   6   20408  init
+   7   26344  ls
+   8   16848  note
+   9   15592  nothing
+  10   20640  tree
+init: cat /hello.txt
+Hello from a file on the disk.
+It was made on the Mac by mkfs.
+init: note
+note: /notes.txt had 1 lines; wrote 7 bytes
+init: cat /notes.txt
+note 1
+note 2
+main: /bin/init exited with code 0
+main: 32109 frames free; 20 fewer, and the heap grew by 20 pages
+[QEMU exit code 0, expected 0]
+== DUNLIN_TRACE=fs,sys cargo run (disk target/disk.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x80279000; the disk has 16384 sectors (8192 KiB)
+fs: 2048 blocks of 4096 bytes: bitmap at 1, 128 inodes at 2-3, data from 4
+main: starting /bin/init as pid 1; 32129 frames free
+[trace fs] lookup /bin/init
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "init" in inode 2: inode 6
+init: ls /
+[trace sys] task 1 write(1, 0x7ffffbc8, 11) = 11
+[trace sys] task 1 call 220 = 2
+[trace fs] lookup /bin/ls
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "ls" in inode 2: inode 7
+[trace sys] task 2 call 221 = 0
+[trace fs] lookup /
+[trace fs]   / is inode 1
+[trace sys] task 2 openat(-100, "/", 0o200000) = 3
+[trace sys] task 2 getdents64(3, 0x7ffffbf8, 512) = 88
+[trace fs] lookup /bin
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace sys] task 2 openat(-100, "/bin", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   2     256  bin/
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace fs] lookup /hello.txt
+[trace fs]   / is inode 1
+[trace fs]   "hello.txt" in inode 1: inode 11
+[trace sys] task 2 openat(-100, "/hello.txt", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+  11      63  hello.txt
+[trace sys] task 2 write(1, 0x7ffffa08, 24) = 24
+[trace fs] lookup /notes.txt
+[trace fs]   / is inode 1
+[trace fs]   "notes.txt" in inode 1: inode 12
+[trace sys] task 2 openat(-100, "/notes.txt", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+  12      14  notes.txt
+[trace sys] task 2 write(1, 0x7ffffa08, 24) = 24
+[trace sys] task 2 getdents64(3, 0x7ffffbf8, 512) = 0
+[trace sys] task 2 close(3) = 0
+[trace sys] task 2 exit(0)
+[trace sys] task 1 call 260 = 2
+init: ls /bin
+[trace sys] task 1 write(1, 0x7ffffbc8, 14) = 14
+[trace sys] task 1 call 220 = 3
+[trace fs] lookup /bin/ls
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "ls" in inode 2: inode 7
+[trace sys] task 2 call 221 = 0
+[trace fs] lookup /bin
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace sys] task 2 openat(-100, "/bin", 0o200000) = 3
+[trace sys] task 2 getdents64(3, 0x7ffffbf8, 512) = 200
+[trace fs] lookup /bin/args
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "args" in inode 2: inode 3
+[trace sys] task 2 openat(-100, "/bin/args", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   3   16376  args
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace fs] lookup /bin/cat
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "cat" in inode 2: inode 4
+[trace sys] task 2 openat(-100, "/bin/cat", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   4   20800  cat
+[trace sys] task 2 write(1, 0x7ffffa08, 18) = 18
+[trace fs] lookup /bin/cost
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "cost" in inode 2: inode 5
+[trace sys] task 2 openat(-100, "/bin/cost", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   5   20880  cost
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace fs] lookup /bin/init
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "init" in inode 2: inode 6
+[trace sys] task 2 openat(-100, "/bin/init", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   6   20408  init
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace fs] lookup /bin/ls
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "ls" in inode 2: inode 7
+[trace sys] task 2 openat(-100, "/bin/ls", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   7   26344  ls
+[trace sys] task 2 write(1, 0x7ffffa08, 17) = 17
+[trace fs] lookup /bin/note
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "note" in inode 2: inode 8
+[trace sys] task 2 openat(-100, "/bin/note", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   8   16848  note
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace fs] lookup /bin/nothing
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "nothing" in inode 2: inode 9
+[trace sys] task 2 openat(-100, "/bin/nothing", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+   9   15592  nothing
+[trace sys] task 2 write(1, 0x7ffffa08, 22) = 22
+[trace fs] lookup /bin/tree
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "tree" in inode 2: inode 10
+[trace sys] task 2 openat(-100, "/bin/tree", 0o0) = 4
+[trace sys] task 2 fstat(4, 0x7ffffa20, 0) = 0
+[trace sys] task 2 close(4) = 0
+  10   20640  tree
+[trace sys] task 2 write(1, 0x7ffffa08, 19) = 19
+[trace sys] task 2 getdents64(3, 0x7ffffbf8, 512) = 0
+[trace sys] task 2 close(3) = 0
+[trace sys] task 2 exit(0)
+[trace sys] task 1 call 260 = 3
+init: cat /hello.txt
+[trace sys] task 1 write(1, 0x7ffffbc8, 21) = 21
+[trace sys] task 1 call 220 = 4
+[trace fs] lookup /bin/cat
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "cat" in inode 2: inode 4
+[trace sys] task 2 call 221 = 0
+[trace fs] lookup /hello.txt
+[trace fs]   / is inode 1
+[trace fs]   "hello.txt" in inode 1: inode 11
+[trace sys] task 2 openat(-100, "/hello.txt", 0o0) = 3
+[trace sys] task 2 read(3, 0x7ffffd60, 512) = 63
+Hello from a file on the disk.
+It was made on the Mac by mkfs.
+[trace sys] task 2 write(1, 0x7ffffd60, 63) = 63
+[trace sys] task 2 read(3, 0x7ffffd60, 512) = 0
+[trace sys] task 2 close(3) = 0
+[trace sys] task 2 exit(0)
+[trace sys] task 1 call 260 = 4
+init: note
+[trace sys] task 1 write(1, 0x7ffffbc8, 11) = 11
+[trace sys] task 1 call 220 = 5
+[trace fs] lookup /bin/note
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "note" in inode 2: inode 8
+[trace sys] task 2 call 221 = 0
+[trace fs] lookup /notes.txt
+[trace fs]   / is inode 1
+[trace fs]   "notes.txt" in inode 1: inode 12
+[trace sys] task 2 openat(-100, "/notes.txt", 0o2102) = 3
+[trace sys] task 2 read(3, 0x7ffffc58, 512) = 14
+[trace sys] task 2 read(3, 0x7ffffc58, 512) = 0
+[trace sys] task 2 write(3, 0x7ffffe58, 7) = 7
+[trace sys] task 2 close(3) = 0
+note: /notes.txt had 2 lines; wrote 7 bytes
+[trace sys] task 2 write(1, 0x7ffffb08, 44) = 44
+[trace sys] task 2 exit(0)
+[trace sys] task 1 call 260 = 5
+init: cat /notes.txt
+[trace sys] task 1 write(1, 0x7ffffbc8, 21) = 21
+[trace sys] task 1 call 220 = 6
+[trace fs] lookup /bin/cat
+[trace fs]   / is inode 1
+[trace fs]   "bin" in inode 1: inode 2
+[trace fs]   "cat" in inode 2: inode 4
+[trace sys] task 2 call 221 = 0
+[trace fs] lookup /notes.txt
+[trace fs]   / is inode 1
+[trace fs]   "notes.txt" in inode 1: inode 12
+[trace sys] task 2 openat(-100, "/notes.txt", 0o0) = 3
+[trace sys] task 2 read(3, 0x7ffffd60, 512) = 21
+note 1
+note 2
+note 3
+[trace sys] task 2 write(1, 0x7ffffd60, 21) = 21
+[trace sys] task 2 read(3, 0x7ffffd60, 512) = 0
+[trace sys] task 2 close(3) = 0
+[trace sys] task 2 exit(0)
+[trace sys] task 1 call 260 = 6
+[trace sys] task 1 exit(0)
+main: /bin/init exited with code 0
+main: 32109 frames free; 20 fewer, and the heap grew by 20 pages
+[QEMU exit code 0, expected 0]
+== test.sh
+dunlin 0.8.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x8020e640 (trap_entry)
+memory: RAM 0x80000000..0x88000000 (128 MiB), device tree at 0x87e00000 (6084 bytes)
+frames: 32768 in all: 512 firmware, 60 dunlin, 2 device tree, 32194 free
+paging: 70 frames of page tables, root at 0x8023c000
+paging: on, satp = 0x800000000008023c
+paging: walk of 0x8020bfac (kmain): vpn 2 1 11, offset 0xfac
+  level 2: table 0x8023c000 [  2] = 0x000000002008f401
+  level 1: table 0x8023d000 [  1] = 0x000000002008f801
+  level 0: table 0x8023e000 [ 11] = 0x0000000020082ceb
+  -> frame 0x8020b000 + offset = 0x8020bfac, may r-x
+heap: Vec of 1000 squares at 0x2000000000, sum 333833500; Box at 0x2000002020 holds "dunlin"
+heap: 12 KiB mapped, 5 frames taken from the free list
+  page 0x2000000000 -> frame 0x80282000
+  page 0x2000001000 -> frame 0x80285000
+  page 0x2000002000 -> frame 0x80286000
+virtio: 8 of 8 slots empty
+test format_hex ... ok
+test format_padding ... ok
+test full_buffer_is_an_error ... ok
+test uart_is_ready ... ok
+test finisher_codes ... ok
+test breakpoint_trap_returns ... ok
+test time_counts_up ... ok
+test frames_are_distinct_aligned_zeroed ... ok
+test freed_frame_comes_back ... ok
+test code_is_read_and_run_only ... ok
+test address_zero_is_not_mapped ... ok
+test box_and_vec ... ok
+test freed_block_is_reused ... ok
+test string_format ... ok
+test heap_grows_by_frames ... ok
+test yield_runs_another_task ... ok
+test tasks_take_turns_in_order ... ok
+test spin_lock_guards_its_value ... ok
+test interrupts_off_and_back ... ok
+test kernel_pages_have_no_u_bit ... ok
+test user_table_shares_the_kernel ... ok
+test bad_pointers_are_refused ... ok
+test loader_maps_each_segment ... ok
+test loader_refuses_a_bad_file ... ok
+test argv_is_on_the_new_stack ... ok
+test virtio_slots_are_mapped ... ok
+test sleep_lock_sleeps_and_wakes ... ok
+selftest: 27 passed, 0 failed
+PASS: QEMU exit code 0
+== cargo run --features disk-cost (disk target/cost.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4807850 time counts: 17.4 MB/s, 293 counts per request
+disk cost: read 2048 x 4096 bytes in 605760 time counts: 138.4 MB/s, 295 counts per request
+disk cost: write 256 x 4096 bytes in 153190 time counts: 68.4 MB/s, 598 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4699700 time counts: 17.8 MB/s, 286 counts per request
+disk cost: read 2048 x 4096 bytes in 736350 time counts: 113.9 MB/s, 359 counts per request
+disk cost: write 256 x 4096 bytes in 145030 time counts: 72.3 MB/s, 566 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4743860 time counts: 17.6 MB/s, 289 counts per request
+disk cost: read 2048 x 4096 bytes in 600930 time counts: 139.5 MB/s, 293 counts per request
+disk cost: write 256 x 4096 bytes in 145960 time counts: 71.8 MB/s, 570 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4694950 time counts: 17.8 MB/s, 286 counts per request
+disk cost: read 2048 x 4096 bytes in 610590 time counts: 137.3 MB/s, 298 counts per request
+disk cost: write 256 x 4096 bytes in 155760 time counts: 67.3 MB/s, 608 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4582950 time counts: 18.3 MB/s, 279 counts per request
+disk cost: read 2048 x 4096 bytes in 599970 time counts: 139.8 MB/s, 292 counts per request
+disk cost: write 256 x 4096 bytes in 150890 time counts: 69.4 MB/s, 589 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img, cache=unsafe)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4708600 time counts: 17.8 MB/s, 287 counts per request
+disk cost: read 2048 x 4096 bytes in 602890 time counts: 139.1 MB/s, 294 counts per request
+disk cost: write 256 x 4096 bytes in 78020 time counts: 134.3 MB/s, 304 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img, cache=unsafe)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4494640 time counts: 18.6 MB/s, 274 counts per request
+disk cost: read 2048 x 4096 bytes in 568550 time counts: 147.5 MB/s, 277 counts per request
+disk cost: write 256 x 4096 bytes in 84020 time counts: 124.8 MB/s, 328 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img, cache=unsafe)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4959950 time counts: 16.9 MB/s, 302 counts per request
+disk cost: read 2048 x 4096 bytes in 600180 time counts: 139.7 MB/s, 293 counts per request
+disk cost: write 256 x 4096 bytes in 90330 time counts: 116.0 MB/s, 352 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img, cache=unsafe)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4926880 time counts: 17.0 MB/s, 300 counts per request
+disk cost: read 2048 x 4096 bytes in 579310 time counts: 144.8 MB/s, 282 counts per request
+disk cost: write 256 x 4096 bytes in 89990 time counts: 116.5 MB/s, 351 counts per request
+[QEMU exit code 0, expected 0]
+== cargo run --features disk-cost (disk target/cost.img, cache=unsafe)
+dunlin 0.8.0
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8027a000; the disk has 32768 sectors (16384 KiB)
+disk cost: read 16384 x 512 bytes in 4782280 time counts: 17.5 MB/s, 291 counts per request
+disk cost: read 2048 x 4096 bytes in 614910 time counts: 136.4 MB/s, 300 counts per request
+disk cost: write 256 x 4096 bytes in 92700 time counts: 113.1 MB/s, 362 counts per request
+[QEMU exit code 0, expected 0]
+ch08: OK

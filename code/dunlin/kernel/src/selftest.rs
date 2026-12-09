@@ -1,8 +1,11 @@
 //! dunlin's self-tests: with `--features selftest` they run at boot,
 //! reported in one fixed line, then QEMU exits with the result.
 
+use crate::frame::{self, FRAME};
+use crate::paging::{self, R, W, X};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
-use crate::{finisher, print, println, timer, trap};
+use crate::{finisher, heap, print, println, timer, trap};
+use alloc::{boxed::Box, format, vec::Vec};
 use core::fmt::{self, Write};
 
 const TESTS: &[(&str, fn())] = &[
@@ -13,6 +16,17 @@ const TESTS: &[(&str, fn())] = &[
     ("finisher_codes", finisher_codes),
     ("breakpoint_trap_returns", breakpoint_trap_returns),
     ("time_counts_up", time_counts_up),
+    (
+        "frames_are_distinct_aligned_zeroed",
+        frames_are_distinct_aligned_zeroed,
+    ),
+    ("freed_frame_comes_back", freed_frame_comes_back),
+    ("code_is_read_and_run_only", code_is_read_and_run_only),
+    ("address_zero_is_not_mapped", address_zero_is_not_mapped),
+    ("box_and_vec", box_and_vec),
+    ("freed_block_is_reused", freed_block_is_reused),
+    ("string_format", string_format),
+    ("heap_grows_by_frames", heap_grows_by_frames),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -97,4 +111,64 @@ fn time_counts_up() {
     let t0 = timer::now();
     let t1 = timer::now();
     assert!(t0 > 0 && t1 >= t0, "t0 = {t0}, t1 = {t1}");
+}
+
+fn frames_are_distinct_aligned_zeroed() {
+    let free = frame::free_count();
+    let a = frame::alloc().unwrap();
+    let b = frame::alloc().unwrap();
+    assert!(a != b && a.is_multiple_of(FRAME) && b.is_multiple_of(FRAME));
+    assert_eq!(frame::free_count(), free - 2);
+    // SAFETY: `a` is a frame we own, mapped at its own address.
+    let bytes = unsafe { core::slice::from_raw_parts(a as *const u8, FRAME) };
+    assert!(bytes.iter().all(|&byte| byte == 0));
+    frame::free(b);
+    frame::free(a);
+    assert_eq!(frame::free_count(), free);
+}
+
+fn freed_frame_comes_back() {
+    let a = frame::alloc().unwrap();
+    frame::free(a);
+    assert_eq!(frame::alloc(), Some(a)); // the free list's head
+    frame::free(a);
+}
+
+fn code_is_read_and_run_only() {
+    let code = code_is_read_and_run_only as *const () as usize;
+    let pte = paging::walk(paging::root(), code, false).unwrap();
+    assert_eq!(pte & (R | W | X), R | X);
+}
+
+fn address_zero_is_not_mapped() {
+    assert_eq!(paging::walk(paging::root(), 0, false), None);
+}
+
+fn box_and_vec() {
+    let b = Box::new(42u64);
+    assert_eq!(*b, 42);
+    let v: Vec<usize> = (1..=1000).collect();
+    assert_eq!(v.iter().sum::<usize>(), 500_500);
+    assert!(v.as_ptr() as usize >= heap::HEAP_START);
+}
+
+fn freed_block_is_reused() {
+    let first = Box::new(1u64);
+    let at = &*first as *const u64;
+    drop(first);
+    let second = Box::new(2u64);
+    assert_eq!(&*second as *const u64, at);
+}
+
+fn string_format() {
+    let s = format!("{} KiB in a {}", 4, "frame");
+    assert_eq!(s, "4 KiB in a frame");
+}
+
+fn heap_grows_by_frames() {
+    let (mapped, free) = (heap::mapped(), frame::free_count());
+    let big: Vec<u8> = Vec::with_capacity(64 * 1024);
+    assert!(heap::mapped() >= mapped + 64 * 1024);
+    assert!(frame::free_count() <= free - 16);
+    drop(big); // back on the 64 KiB free list, still mapped
 }

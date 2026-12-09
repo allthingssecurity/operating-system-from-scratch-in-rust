@@ -124,7 +124,13 @@ const EXCEPTIONS: [&str; 8] = [
 
 /// Say what went wrong, where, and with which address or instruction.
 fn report(frame: &TrapFrame, code: usize) {
-    let name = EXCEPTIONS.get(code).unwrap_or(&"unknown exception");
+    let name = match code {
+        0..=7 => EXCEPTIONS[code],
+        12 => "instruction page fault", // chapter 4: paging's faults
+        13 => "load page fault",
+        15 => "store page fault",
+        _ => "unknown exception",
+    };
     let stval = csr::read!("stval");
     println!("exception: {name} (scause {code})");
     println!("  sepc  = {:#x}  the instruction", frame.sepc);

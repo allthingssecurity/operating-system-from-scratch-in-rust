@@ -1,6 +1,6 @@
 [package]
 name = "dunlin"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 
@@ -9,10 +9,12 @@ name = "dunlin"
 test = false   # no test harness on a bare machine
 bench = false
 
-# `cargo run --features NAME` switches these on (both off by default).
+# `cargo run --features NAME` switches these on (all off by default).
 [features]
 selftest = []               # run the self-tests at boot (test.sh)
 demo-bug = []               # chapter 2's deliberate off-by-one bug
 demo-bad-instruction = []   # chapter 2: an instruction the CPU rejects
 demo-bad-access = []        # chapter 3: a read the CPU refuses
 trap-cost = []              # chapter 3: time a million empty traps
+demo-write-code = []        # chapter 4: a store to our own code
+mem-cost = []               # chapter 4: time frame and heap allocations

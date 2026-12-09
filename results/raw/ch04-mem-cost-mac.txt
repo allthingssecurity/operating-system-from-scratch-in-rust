@@ -1,0 +1,39 @@
+# ch04: the cost of a frame and of a small heap block. # Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount: the time CSR follows the Mac's clock).
+# 5 boots each of --features mem-cost, debug and release builds, by code/ch04-memory/run.sh (from results/raw/ch04-run-mac.txt). One time count = 100 ns (10 MHz).
+# Each run: 100,000 x (frame::alloc, which zeroes 4 KiB, + frame::free); then 100,000 x (Box::new(u64) + drop).
+== cargo run --features mem-cost (debug build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 802570 time counts
+mem cost: 100000 Box alloc+free took 1243780 time counts
+== cargo run --features mem-cost (debug build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 773470 time counts
+mem cost: 100000 Box alloc+free took 1282890 time counts
+== cargo run --features mem-cost (debug build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 797220 time counts
+mem cost: 100000 Box alloc+free took 1258850 time counts
+== cargo run --features mem-cost (debug build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 787940 time counts
+mem cost: 100000 Box alloc+free took 1206510 time counts
+== cargo run --features mem-cost (debug build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 801290 time counts
+mem cost: 100000 Box alloc+free took 1271460 time counts
+== cargo run --features mem-cost (release build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 470390 time counts
+mem cost: 100000 Box alloc+free took 25290 time counts
+== cargo run --features mem-cost (release build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 471290 time counts
+mem cost: 100000 Box alloc+free took 26440 time counts
+== cargo run --features mem-cost (release build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 426500 time counts
+mem cost: 100000 Box alloc+free took 26230 time counts
+== cargo run --features mem-cost (release build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 458730 time counts
+mem cost: 100000 Box alloc+free took 25840 time counts
+== cargo run --features mem-cost (release build, 128M -smp 1)
+mem cost: 100000 frame alloc+free took 466440 time counts
+mem cost: 100000 Box alloc+free took 25940 time counts
+# Per pair = counts / 100,000 x 100 ns = counts / 1,000 ns. Median of 5 (min to max):
+# debug   frame alloc+free: 797220 counts -> 797 ns (773 to 803 ns)
+# debug   Box alloc+free:   1258850 counts -> 1259 ns (1207 to 1283 ns)
+# release frame alloc+free: 466440 counts -> 466 ns (427 to 471 ns)
+# release Box alloc+free:   25940 counts -> 25.9 ns (25.3 to 26.4 ns)

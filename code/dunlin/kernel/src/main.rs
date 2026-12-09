@@ -1,8 +1,8 @@
-//! dunlin, chapter 5: many tasks. Each kernel task has its own stack;
-//! a context switch moves the CPU from one to another, and the timer's
-//! tick ends each turn, so no task can keep the CPU. Spin locks keep
-//! shared data whole. (Chapter 4's memory and chapter 3's traps are
-//! underneath.)
+//! dunlin, chapter 6: user mode and system calls. A user program runs
+//! in U-mode in a page table of its own, where the kernel's pages have
+//! U = 0; it asks the kernel for things with `ecall`, and a program
+//! that breaks a rule is killed while the others go on. (Chapter 5's
+//! tasks, chapter 4's memory and chapter 3's traps are underneath.)
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
@@ -22,13 +22,17 @@ mod paging;
 mod panic;
 mod plic;
 mod print;
+mod programs;
 mod sbi;
 mod sched;
 mod selftest;
+mod syscall;
 mod task;
 mod timer;
+mod trace;
 mod trap;
 mod uart;
+mod user;
 
 use core::arch::global_asm;
 use uart::{UART0, Uart};
@@ -106,8 +110,20 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
         demos::race();
     } else if cfg!(feature = "demo-deadlock") {
         demos::deadlock();
-    } else {
+    } else if cfg!(feature = "primes-and-keys") {
         demos::primes_and_keys();
+    } else if cfg!(feature = "demo-kernel-bug") {
+        demos::kernel_bug();
+    } else if cfg!(feature = "demo-irq-off") {
+        demos::irq_off();
+    } else if cfg!(feature = "demo-protect") {
+        demos::protect();
+    } else if cfg!(feature = "demo-bad-pointer") {
+        demos::bad_pointer();
+    } else if cfg!(feature = "syscall-cost") {
+        demos::syscall_cost();
+    } else {
+        demos::hello_user();
     }
     finisher::exit(0)
 }

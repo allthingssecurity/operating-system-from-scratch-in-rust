@@ -18,7 +18,13 @@ SECTIONS
     /* How to step back from each function to its caller: a debugger
        needs these tables to print a backtrace. */
     .eh_frame : { *(.eh_frame) }
+    /* The user programs: the kernel copies these pages for each one
+       and never runs them here, so they sit with the constants. */
     . = ALIGN(4K);
+    user_start = .;
+    .user : { *(.user.text) *(.user.rodata) }
+    . = ALIGN(4K);
+    user_end = .;
     rodata_end = .;           /* constants above: read only */
     .data : { *(.data .data.*) *(.sdata .sdata.*) }  /* variables */
     .bss : { *(.bss .bss.*) *(.sbss .sbss.*) }  /* zeroed variables */

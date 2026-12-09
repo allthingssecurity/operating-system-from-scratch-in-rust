@@ -1,6 +1,8 @@
 //! A task: one thread of work inside the kernel. It has its own stack
 //! and, while it is not running, its saved registers: its context.
 
+use crate::paging;
+use crate::trap::TrapFrame;
 use alloc::vec::Vec;
 use core::arch::global_asm;
 
@@ -57,6 +59,8 @@ pub struct Task {
     pub entry: fn(),
     pub turns: u64, // how many times the scheduler gave it the CPU
     pub time: u64,  // `time` counts it spent on the CPU
+    pub root: usize, // its page table: the kernel's, or its program's
+    pub user_pc: usize, // where its program starts (0: no program)
     _stack: Vec<u8>,
 }
 
@@ -71,6 +75,8 @@ impl Task {
             entry: || {},
             turns: 1,
             time: 0,
+            root: paging::root(),
+            user_pc: 0,
             _stack: Vec::new(),
         }
     }
@@ -94,7 +100,31 @@ impl Task {
             entry,
             turns: 0,
             time: 0,
+            root: paging::root(),
+            user_pc: 0,
             _stack: stack,
         }
+    }
+
+    /// A task that will run a user program: the same, but its code
+    /// starts below the top of its stack. The top `size_of::<TrapFrame>`
+    /// bytes are where every trap from U-mode puts its trap frame.
+    pub fn new_user(
+        name: &'static str,
+        entry: fn(),
+        start: usize,
+        (root, pc): (usize, usize),
+    ) -> Task {
+        let mut task = Task::new(name, entry, start);
+        task.context.sp -= size_of::<TrapFrame>();
+        task.root = root;
+        task.user_pc = pc;
+        task
+    }
+
+    /// The top of the task's own stack, where a trap from its program
+    /// puts the trap frame.
+    pub fn stack_top(&self) -> usize {
+        self._stack.as_ptr() as usize + STACK_SIZE
     }
 }

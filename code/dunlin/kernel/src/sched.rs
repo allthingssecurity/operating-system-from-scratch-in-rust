@@ -4,7 +4,7 @@
 
 use crate::lock::SpinLock;
 use crate::task::{Context, State, Task, switch};
-use crate::{csr, println, timer, trap};
+use crate::{paging, println, timer, trap};
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -43,8 +43,19 @@ pub fn init() {
 
 /// A new task that runs `entry`, at the back of the run queue.
 pub fn spawn(name: &'static str, entry: fn()) -> usize {
-    let task =
-        Box::new(Task::new(name, entry, task_start as *const () as usize));
+    let task = Task::new(name, entry, task_start as *const () as usize);
+    add(task)
+}
+
+/// A new task that runs a user program: its page table is `root`, and
+/// it starts in U-mode at `pc` (user::enter does the jump).
+pub fn spawn_user(name: &'static str, root: usize, pc: usize) -> usize {
+    let start = task_start as *const () as usize;
+    add(Task::new_user(name, crate::user::enter, start, (root, pc)))
+}
+
+fn add(task: Task) -> usize {
+    let task = Box::new(task);
     let mut s = SCHED.lock_irq();
     s.tasks.push(task);
     let id = s.tasks.len() - 1;
@@ -54,9 +65,12 @@ pub fn spawn(name: &'static str, entry: fn()) -> usize {
 
 impl Scheduler {
     /// The running task stops (it becomes `now`) and the next in the
-    /// queue starts. Returns the two contexts to switch between, or
-    /// None if the same task goes on.
-    fn next(&mut self, now: State) -> Option<(*mut Context, *const Context)> {
+    /// queue starts. Returns the two contexts to switch between and the
+    /// new task's page table, or None if the same task goes on.
+    fn next(
+        &mut self,
+        now: State,
+    ) -> Option<(*mut Context, *const Context, usize)> {
         let old = self.current;
         let t = timer::now();
         self.tasks[old].time += t - self.since;
@@ -72,7 +86,8 @@ impl Scheduler {
         }
         self.tasks[new].turns += 1;
         self.current = new;
-        Some((&mut self.tasks[old].context, &self.tasks[new].context))
+        let root = self.tasks[new].root;
+        Some((&mut self.tasks[old].context, &self.tasks[new].context, root))
     }
 }
 
@@ -82,7 +97,10 @@ fn switch_away(now: State) {
     // The guard is dropped at the end of this line: we never hold the
     // lock across a switch. Interrupts stay off until we run again.
     let pair = SCHED.lock().next(now);
-    if let Some((old, new)) = pair {
+    if let Some((old, new, root)) = pair {
+        // Each task sees its own program's pages (if it has one) and
+        // the kernel, which every page table maps the same way.
+        paging::switch_to(root);
         // SAFETY: both contexts live in boxed tasks that are never
         // freed, and interrupts are off, so nothing runs in between.
         unsafe { switch(old, new) };
@@ -98,12 +116,9 @@ pub fn yield_now() {
 /// Called by the timer's handler on every tick (interrupts are off).
 pub fn on_tick() {
     if PREEMPT.load(Relaxed) {
-        // sret reads sstatus: SPP, the mode to return to (supervisor),
-        // and SPIE. While we are away, other tasks' traps and srets
-        // change both, so keep this trap's and put them back.
-        let sstatus = csr::read!("sstatus");
-        yield_now(); // our trap frame waits on this task's stack
-        csr::write!("sstatus", sstatus); // SAFETY: the value we read
+        // Our trap frame, sstatus and its SPP included, waits on this
+        // task's stack until the task runs again.
+        yield_now();
     }
 }
 
@@ -126,9 +141,16 @@ pub fn current() -> usize {
     SCHED.lock_irq().current
 }
 
+/// A task's name, page table, program start and the top of its stack.
+pub fn task(id: usize) -> (&'static str, usize, usize, usize) {
+    let s = SCHED.lock_irq();
+    let t = &s.tasks[id];
+    (t.name, t.root, t.user_pc, t.stack_top())
+}
+
 /// The end of a task: it never runs again. (Its stack stays: we are
 /// still on it while we switch away.)
-fn exit() -> ! {
+pub fn exit() -> ! {
     switch_away(State::Done);
     unreachable!("a finished task ran again");
 }

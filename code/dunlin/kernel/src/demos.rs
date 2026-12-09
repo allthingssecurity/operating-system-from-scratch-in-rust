@@ -1,10 +1,10 @@
-//! Chapter 5's runs, one per cargo feature (see Cargo.toml).
+//! Chapters 5 and 6's runs, one per cargo feature (see Cargo.toml).
 
 use crate::keyboard::{self, Key};
 use crate::lock::{self, SpinLock};
-use crate::println;
 use crate::sched::{self, set_preemption, spawn, wait, yield_now};
 use crate::timer::{self, TIMEBASE, busy, now};
+use crate::{println, programs, user};
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -236,4 +236,80 @@ fn right() {
         let _x = X.lock();
         println!("right: has Y and X");
     }
+}
+
+// Chapter 6's runs.
+
+/// The wall: a kernel task with a wild store takes everyone down.
+pub fn kernel_bug() {
+    let a = spawn("A", || polite("A"));
+    let b = spawn("B", || polite("B"));
+    spawn("wild", || {
+        println!("wild: a store to the kernel's code at 0x80200000");
+        // SAFETY: none, on purpose: the bug this run shows.
+        unsafe { (0x8020_0000 as *mut u64).write_volatile(0) };
+    });
+    wait(&[a, b]);
+    println!("main: A and B are done");
+}
+
+/// The other wall: a kernel task turns interrupts off and loops.
+pub fn irq_off() {
+    set_preemption(true);
+    let a = spawn("A", || polite("A"));
+    let b = spawn("B", || polite("B"));
+    spawn("frozen", || {
+        println!("frozen: interrupts off, then a loop");
+        crate::trap::interrupts_off();
+        loop {
+            core::hint::spin_loop();
+        }
+    });
+    wait(&[a, b]);
+    println!("main: A and B are done");
+}
+
+/// Two copies of one user program, taking turns by sched_yield.
+pub fn hello_user() {
+    let ids = [
+        user::spawn("hello", programs::hello),
+        user::spawn("hello", programs::hello),
+    ];
+    for id in ids {
+        user::show(id);
+    }
+    wait(&ids);
+    println!("main: both programs are done");
+}
+
+/// Three programs that break the rules, and one that does not.
+pub fn protect() {
+    set_preemption(true);
+    let wild = user::spawn("wild", programs::wild);
+    let csr = user::spawn("csr", programs::csr);
+    user::spawn("spin", programs::spin);
+    let steady = user::spawn("steady", programs::steady);
+    wait(&[wild, csr, steady]);
+    println!("main: steady is done; spin is still looping");
+    sched::report();
+}
+
+/// A program that hands the kernel bad pointers.
+pub fn bad_pointer() {
+    let id = user::spawn("badptr", programs::badptr);
+    wait(&[id]);
+}
+
+/// A million getpid calls from U-mode, against chapter 3's ebreaks.
+pub fn syscall_cost() {
+    let t0 = now();
+    let id = user::spawn("bench", programs::bench);
+    wait(&[id]);
+    let t1 = now();
+    println!(
+        "syscall cost: {} getpid calls from U-mode took {} time counts",
+        programs::BENCH_CALLS,
+        t1 - t0
+    );
+    crate::trap::measure(1_000_000);
 }

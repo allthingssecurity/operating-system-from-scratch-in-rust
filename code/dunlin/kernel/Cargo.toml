@@ -1,6 +1,6 @@
 [package]
 name = "dunlin"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 license.workspace = true
 
@@ -27,3 +27,9 @@ switch-cost = []            # chapter 5: time 100,000 yields
 demo-race = []              # chapter 5: a shared counter, then a lock
 demo-deadlock = []          # chapter 5: two locks, opposite order
 lock-order = []             # ... and the fix: one order for both
+primes-and-keys = []        # chapter 5's cargo run: primes and keys
+demo-kernel-bug = []        # chapter 6: a kernel task's wild store
+demo-irq-off = []           # chapter 6: a kernel task, interrupts off
+demo-protect = []           # chapter 6: three rule-breaking programs
+demo-bad-pointer = []       # chapter 6: bad pointers handed to write
+syscall-cost = []           # chapter 6: time a million system calls

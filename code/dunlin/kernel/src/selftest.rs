@@ -3,9 +3,9 @@
 
 use crate::frame::{self, FRAME};
 use crate::lock::SpinLock;
-use crate::paging::{self, R, W, X};
+use crate::paging::{self, R, U, W, X};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
-use crate::{finisher, heap, print, println, sched, timer, trap};
+use crate::{finisher, heap, print, println, sched, timer, trap, user};
 use alloc::{boxed::Box, format, vec::Vec};
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -33,6 +33,9 @@ const TESTS: &[(&str, fn())] = &[
     ("tasks_take_turns_in_order", tasks_take_turns_in_order),
     ("spin_lock_guards_its_value", spin_lock_guards_its_value),
     ("interrupts_off_and_back", interrupts_off_and_back),
+    ("kernel_pages_have_no_u_bit", kernel_pages_have_no_u_bit),
+    ("user_table_shares_the_kernel", user_table_shares_the_kernel),
+    ("bad_pointers_are_refused", bad_pointers_are_refused),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -221,4 +224,31 @@ fn interrupts_off_and_back() {
     trap::restore_interrupts(were_on);
     assert!(trap::interrupts_off());
     trap::restore_interrupts(true);
+}
+
+fn kernel_pages_have_no_u_bit() {
+    for va in [0x8020_0000, UART0, heap::HEAP_START] {
+        let pte = paging::walk(paging::root(), va, false).unwrap();
+        assert_eq!(pte & U, 0, "{va:#x} is open to U-mode");
+    }
+}
+
+fn user_table_shares_the_kernel() {
+    let root = user::new_table();
+    // The kernel's code translates the same way in both tables.
+    let code = user_table_shares_the_kernel as *const () as usize;
+    assert_eq!(
+        paging::walk(root, code, false),
+        paging::walk(paging::root(), code, false)
+    );
+    assert_eq!(paging::walk(root, user::CODE, false), None);
+    frame::free(root);
+}
+
+fn bad_pointers_are_refused() {
+    let ignore = |_: &[u8]| {};
+    // main's page table is the kernel's: no page in it has U = 1.
+    assert!(user::read(0x8020_0000, 16, ignore).is_err());
+    assert!(user::read(0, 1, ignore).is_err());
+    assert!(user::read(usize::MAX - 8, 16, ignore).is_err()); // wraps
 }

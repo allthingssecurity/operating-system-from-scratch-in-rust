@@ -15,6 +15,17 @@ pub fn _print(args: fmt::Arguments) {
     let _ = CONSOLE.lock_irq().write_fmt(args);
 }
 
+/// Raw bytes from a user program, as they are (one lock: one piece).
+pub fn bytes(bytes: &[u8]) {
+    let mut uart = CONSOLE.lock_irq();
+    for &byte in bytes {
+        if byte == b'\n' {
+            uart.put(b'\r'); // as write_str does
+        }
+        uart.put(byte);
+    }
+}
+
 #[macro_export]
 macro_rules! print {
     ($($arg:tt)*) => {

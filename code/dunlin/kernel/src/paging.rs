@@ -11,6 +11,7 @@ pub const V: usize = 1 << 0; // valid: this entry means something
 pub const R: usize = 1 << 1; // may be read
 pub const W: usize = 1 << 2; // may be written
 pub const X: usize = 1 << 3; // may be run as instructions
+pub const U: usize = 1 << 4; // user: U-mode may use it; S-mode may not
 pub const G: usize = 1 << 5; // global: the same in every address space
 pub const A: usize = 1 << 6; // accessed: set by us, so no fault for it
 pub const D: usize = 1 << 7; // dirty (written): set by us, likewise
@@ -55,7 +56,10 @@ pub fn map(root: usize, va: usize, pa: usize, flags: usize) {
     }
     let leaf = &mut t[vpn(va, 0)];
     assert!(*leaf & V == 0, "{va:#x} is already mapped");
-    *leaf = (pa >> 12) << 10 | flags | A | D | G | V;
+    // The kernel's pages are in every page table: global. A user page
+    // belongs to one program's table only, so it must not be.
+    let g = if flags & U == 0 { G } else { 0 };
+    *leaf = (pa >> 12) << 10 | flags | A | D | g | V;
 }
 
 /// Map every page of `start..end` to the same address.
@@ -87,7 +91,7 @@ pub fn walk(root: usize, va: usize, show: bool) -> Option<usize> {
     None
 }
 
-/// The root of the page table in use.
+/// The root of the kernel's own page table.
 pub fn root() -> usize {
     ROOT.load(Relaxed)
 }
@@ -100,6 +104,15 @@ pub fn enable(root: usize) {
     // The CPU may still hold translations from before: drop them all.
     // SAFETY: the table maps every address dunlin uses, at the same
     // address, so the next instruction is found where it was.
+    unsafe { core::arch::asm!("sfence.vma zero, zero") };
+}
+
+/// Switch to the page table at `root` (the kernel's or a program's).
+pub fn switch_to(root: usize) {
+    csr::write!("satp", SV39 | root >> 12); // SAFETY: as in `enable`
+    // SAFETY: every page table maps the kernel at the same addresses
+    // (`user::new_table` copies them), so the next instruction is
+    // found where it was; the fence drops the old table's translations.
     unsafe { core::arch::asm!("sfence.vma zero, zero") };
 }
 

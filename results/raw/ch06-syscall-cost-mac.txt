@@ -1,0 +1,38 @@
+# ch06: the cost of a system call round trip, from the 5 syscall-cost boots in results/raw/ch06-run-mac.txt.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount). One time count = 100 ns.
+# Each boot: a user program makes 1,000,000 getpid calls (a7 = 172, ecall) and exits; main times it from spawn to
+# done (page-table setup included, tens of microseconds); then chapter 3's trap::measure in the same boot.
+# Ticks every 10 ms (chapter 5) are inside every number.
+syscall cost: 1000000 getpid calls from U-mode took 8999590 time counts
+trap cost: 1000000 ebreak traps took 7337010 time counts
+trap cost: 1000000 empty calls took 1420730 time counts
+syscall cost: 1000000 getpid calls from U-mode took 9028010 time counts
+trap cost: 1000000 ebreak traps took 7583850 time counts
+trap cost: 1000000 empty calls took 1530070 time counts
+syscall cost: 1000000 getpid calls from U-mode took 9415340 time counts
+trap cost: 1000000 ebreak traps took 7405790 time counts
+trap cost: 1000000 empty calls took 1389570 time counts
+syscall cost: 1000000 getpid calls from U-mode took 9403370 time counts
+trap cost: 1000000 ebreak traps took 7601640 time counts
+trap cost: 1000000 empty calls took 1481440 time counts
+syscall cost: 1000000 getpid calls from U-mode took 9462090 time counts
+trap cost: 1000000 ebreak traps took 7726480 time counts
+trap cost: 1000000 empty calls took 1443830 time counts
+# 1,000,000 getpid calls from U-mode: median 9,403,370 counts (min 8,999,590, max 9,462,090)
+#   = 940 ns per system call round trip, loop included (900 to 946 ns)
+# 1,000,000 ebreak traps in S-mode, same boots: median 7,583,850 counts (7,337,010 to 7,726,480) = 758 ns (734 to 773)
+# 1,000,000 empty calls, same boots: median 1,443,830 counts (1,389,570 to 1,530,070) = 144 ns (139 to 153)
+# per boot, getpid - ebreak (counts per million): 1662580 1444160 2009550 1801730 1735610
+#   median 1,735,610 = 174 ns more per system call than an ebreak trap (144 to 201 ns)
+# (An earlier run.sh of the same code, same session, gave getpid 962 ns (913 to 997), ebreak 777 ns (743 to 805).)
+#
+# Same day, same Mac: chapter 5's kernel (tag ch05, --features trap-cost, the trap entry before this chapter's
+# sscratch and sstatus slots), 5 boots by hand with the same QEMU flags:
+trap cost: 1000000 ebreak traps took 7193710 time counts
+trap cost: 1000000 ebreak traps took 7397170 time counts
+trap cost: 1000000 ebreak traps took 7522480 time counts
+trap cost: 1000000 ebreak traps took 7191130 time counts
+trap cost: 1000000 ebreak traps took 7712730 time counts
+# median 7,397,170 counts = 740 ns per ebreak (719 to 771 ns): chapter 3 measured 608 ns on an earlier boot of the
+# day; the Mac's speed for QEMU varies from session to session, so compare numbers from the same session only.

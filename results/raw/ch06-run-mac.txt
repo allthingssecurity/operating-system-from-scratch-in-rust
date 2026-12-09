@@ -1,0 +1,157 @@
+# ch06: code/ch06-user-mode/run.sh (nice 10), every run the chapter quotes, in order.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount: the time CSR follows the Mac's clock). One time count = 100 ns (10 MHz).
+# Chapter 4's boot lines (memory, paging, heap) are cut by run.sh except in test.sh's run.
+== cargo run --features demo-kernel-bug
+dunlin 0.6.0
+A 1
+B 1
+wild: a store to the kernel's code at 0x80200000
+exception: store page fault (scause 15)
+  sepc  = 0x80207c88  the instruction
+  stval = 0x80200000  the address or the bits it used
+panic at kernel/src/trap.rs:130:9
+  unhandled exception
+[QEMU exit code 1, expected 1]
+== cargo run --features demo-irq-off
+dunlin 0.6.0
+A 1
+B 1
+frozen: interrupts off, then a loop
+[stopped by the watchdog after 5 s, expected hang]
+== DUNLIN_TRACE=sys cargo run
+dunlin 0.6.0
+user: task 1 (hello): page table at 0x80264000
+  0x40000000 -> frame 0x80265000, pte 0x200994db (code)
+  0x400ff000 -> frame 0x80268000, pte 0x2009a0d7 (stack)
+user: task 2 (hello): page table at 0x8026f000
+  0x40000000 -> frame 0x80270000, pte 0x2009c0db (code)
+  0x400ff000 -> frame 0x80273000, pte 0x2009ccd7 (stack)
+hello from user mode
+[trace sys] task 1 write(1, 0x40000104, 21) = 21
+[trace sys] task 1 getpid() = 1
+hello from user mode
+[trace sys] task 2 write(1, 0x40000104, 21) = 21
+[trace sys] task 2 getpid() = 2
+[trace sys] task 1 sched_yield() = 0
+bye
+[trace sys] task 1 write(1, 0x40000096, 4) = 4
+[trace sys] task 1 exit(0)
+user: task 1 (hello) exited with code 0
+[trace sys] task 2 sched_yield() = 0
+bye
+[trace sys] task 2 write(1, 0x40000096, 4) = 4
+[trace sys] task 2 exit(0)
+user: task 2 (hello) exited with code 0
+main: both programs are done
+[QEMU exit code 0, expected 0]
+== DUNLIN_TRACE=sys cargo run --features demo-bad-pointer
+dunlin 0.6.0
+[trace sys] task 1 write(1, 0x80200000, 16) = -14
+[trace sys] task 1 write(1, 0x0, 16) = -14
+[trace sys] task 1 write(1, 0x400ffff8, 16) = -14
+[trace sys] task 1 write(2, 0x40000189, 6) = -9
+badptr: all four writes refused, still running
+[trace sys] task 1 write(1, 0x40000189, 47) = 47
+[trace sys] task 1 exit(0)
+user: task 1 (badptr) exited with code 0
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-protect
+dunlin 0.6.0
+wild: writing to the kernel at 0x80200000
+user: task 1 (wild) killed: store page fault (scause 15)
+  sepc  = 0x400000a6  stval = 0x80200000
+csr: turning interrupts off, then looping
+user: task 2 (csr) killed: illegal instruction (scause 2)
+  sepc  = 0x40000024  stval = 0x10017073
+spin: looping forever
+steady: still running
+steady: still running
+steady: still running
+user: task 4 (steady) exited with code 0
+main: steady is done; spin is still looping
+task    turns  time on CPU   share
+main        5         1 ms    4.5 %
+wild        1         1 ms    4.0 %
+csr         1         0 ms    1.9 %
+spin        4        37 ms   87.3 %
+steady      4         0 ms    2.0 %
+[QEMU exit code 0, expected 0]
+== test.sh
+dunlin 0.6.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80205008 (trap_entry)
+memory: RAM 0x80000000..0x88000000 (128 MiB), device tree at 0x87e00000 (6084 bytes)
+frames: 32768 in all: 512 firmware, 29 dunlin, 2 device tree, 32225 free
+paging: 70 frames of page tables, root at 0x8021d000
+paging: on, satp = 0x800000000008021d
+paging: walk of 0x8020b590 (kmain): vpn 2 1 11, offset 0x590
+  level 2: table 0x8021d000 [  2] = 0x0000000020087801
+  level 1: table 0x8021e000 [  1] = 0x0000000020087c01
+  level 0: table 0x8021f000 [ 11] = 0x0000000020082ceb
+  -> frame 0x8020b000 + offset = 0x8020b590, may r-x
+heap: Vec of 1000 squares at 0x2000000000, sum 333833500; Box at 0x2000002020 holds "dunlin"
+heap: 12 KiB mapped, 5 frames taken from the free list
+  page 0x2000000000 -> frame 0x80263000
+  page 0x2000001000 -> frame 0x80266000
+  page 0x2000002000 -> frame 0x80267000
+test format_hex ... ok
+test format_padding ... ok
+test full_buffer_is_an_error ... ok
+test uart_is_ready ... ok
+test finisher_codes ... ok
+test breakpoint_trap_returns ... ok
+test time_counts_up ... ok
+test frames_are_distinct_aligned_zeroed ... ok
+test freed_frame_comes_back ... ok
+test code_is_read_and_run_only ... ok
+test address_zero_is_not_mapped ... ok
+test box_and_vec ... ok
+test freed_block_is_reused ... ok
+test string_format ... ok
+test heap_grows_by_frames ... ok
+test yield_runs_another_task ... ok
+test tasks_take_turns_in_order ... ok
+test spin_lock_guards_its_value ... ok
+test interrupts_off_and_back ... ok
+test kernel_pages_have_no_u_bit ... ok
+test user_table_shares_the_kernel ... ok
+test bad_pointers_are_refused ... ok
+selftest: 22 passed, 0 failed
+PASS: QEMU exit code 0
+== cargo run --features syscall-cost
+dunlin 0.6.0
+user: task 1 (bench) exited with code 0
+syscall cost: 1000000 getpid calls from U-mode took 8999590 time counts
+trap cost: 1000000 ebreak traps took 7337010 time counts
+trap cost: 1000000 empty calls took 1420730 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features syscall-cost
+dunlin 0.6.0
+user: task 1 (bench) exited with code 0
+syscall cost: 1000000 getpid calls from U-mode took 9028010 time counts
+trap cost: 1000000 ebreak traps took 7583850 time counts
+trap cost: 1000000 empty calls took 1530070 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features syscall-cost
+dunlin 0.6.0
+user: task 1 (bench) exited with code 0
+syscall cost: 1000000 getpid calls from U-mode took 9415340 time counts
+trap cost: 1000000 ebreak traps took 7405790 time counts
+trap cost: 1000000 empty calls took 1389570 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features syscall-cost
+dunlin 0.6.0
+user: task 1 (bench) exited with code 0
+syscall cost: 1000000 getpid calls from U-mode took 9403370 time counts
+trap cost: 1000000 ebreak traps took 7601640 time counts
+trap cost: 1000000 empty calls took 1481440 time counts
+[QEMU exit code 0, expected 0]
+== cargo run --features syscall-cost
+dunlin 0.6.0
+user: task 1 (bench) exited with code 0
+syscall cost: 1000000 getpid calls from U-mode took 9462090 time counts
+trap cost: 1000000 ebreak traps took 7726480 time counts
+trap cost: 1000000 empty calls took 1443830 time counts
+[QEMU exit code 0, expected 0]
+ch06: OK

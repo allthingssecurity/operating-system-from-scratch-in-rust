@@ -1,0 +1,12 @@
+# ch11 wall 2: busybox loaded at 0x4000_0000, stack as chapter 7 built it (no auxiliary vector): feature demo-no-auxv. Apple silicon Mac, macOS 27.2.1, QEMU 10.1.3, rustc 1.100.1, 2026-12-08
+# DUNLIN_TRACE=sys; typed at dsh: busybox
+dunlin$ [trace sys] pid 2 write(1, 0x7ffff2f8, 8) = 8
+busybox
+[trace sys] pid 2 read(0, 0x7ffff458, 512) = 8
+[trace sys] pid 2 clone(17, 0x0) = 3
+[trace sys] pid 3 execve(0x7ffff160) = 0
+user: task 3 (busybox) killed: load page fault (scause 13)
+  sepc  = 0x40007936  stval = 0xab0
+[trace sys] pid 2 wait4(-1, 0x7ffff234) = 3
+[trace sys] pid 2 wait4(-1, 0x7ffff234) = -10
+dunlin$ [trace sys] pid 2 write(1, 0x7ffff2f8, 8) = 8

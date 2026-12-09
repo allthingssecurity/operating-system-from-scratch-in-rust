@@ -59,7 +59,7 @@ grep -q '^args: argv\[3\] = "init"' "$log" || ok=0
 grep -q '^tree: pid 7, parent 6, level 3' "$log" || ok=0
 grep -q '^init: child 3 exited, code 42' "$log" || ok=0
 # No frame lost: every frame missing at the end is one the heap took.
-line=$(tr -d '\r' <"$log" | grep '^main: [0-9]* frames free;')
+line=$(tr -d '\r' <"$log" | grep -a '^main: [0-9]* frames free;')
 [[ $line =~ ([0-9]+)\ fewer.*by\ ([0-9]+)\ pages ]] &&
     [[ ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]] || ok=0
 echo "== test.sh"

@@ -20,6 +20,8 @@ mod finisher;
 mod frame;
 mod heap;
 mod keyboard;
+mod linux;
+mod linux_mem;
 mod lock;
 mod memory;
 mod net;
@@ -195,7 +197,9 @@ fn run_init() -> ! {
 /// Store kmain's first instruction back where it is: a store to our
 /// own code, which changes nothing if it is allowed.
 fn write_to_code() {
-    let code = kmain as *const () as *mut u32;
+    // Round down to 4 bytes: a u32 access must be aligned, and kmain
+    // need not start on a multiple of 4 (compressed instructions).
+    let code = (kmain as *const () as usize & !3) as *mut u32;
     println!("demo: a store to kmain's code at {:#x}", code as usize);
     // SAFETY: none, on purpose: our code is not ours to write. (The
     // value is the one already there, so if the store works, the

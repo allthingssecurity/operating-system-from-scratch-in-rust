@@ -1,0 +1,232 @@
+# Chapter 11, section 11.8: the same busybox on dunlin and on Linux, in the same QEMU, on the same computer.
+# Apple silicon Mac (M4 Pro), macOS 27.2.1, QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), 2026-12-08.
+# Both: qemu-system-riscv64 -machine virt -nographic -bios default -m 128M -smp 1 (code/ch11-busybox/compare.py).
+# busybox: Alpine v3.25 busybox-static 1.38.0-r9 (BusyBox v1.38.0, 1030448 bytes),
+#   https://dl-cdn.alpinelinux.org/alpine/v3.25/main/riscv64/busybox-static-1.38.0-r9.apk
+#   apk SHA-256 d8b07317ed35e1eccdf4264e855d7546adb3f330e4166d6b60e8f6dd183fe508 (698019 bytes)
+# dunlin: 0.11.0, release build, from its virtio disk (busybox in /bin, 310 hard links in /usr/bin).
+# Linux: Debian 13 netboot kernel, "Linux version 6.12.117+deb13-riscv64 ... SMP Debian 6.12.117-1 (2026-11-12)",
+#   https://deb.debian.org/debian/dists/trixie/main/installer-riscv64/current/images/netboot/debian-installer/riscv64/linux
+#   31167488 bytes, SHA-256 6666d20333fbc37f4ed797cbce0e790abb73abba0c9a6ca8734e676dbbc05127;
+#   -initrd: initramfs.py (busybox, /init, /dev/console, /dev/null, /dev/zero), -append "console=ttyS0 rdinit=/init quiet".
+#   Its virtio_blk is a module that is not in the initramfs: Linux's /tmp is the initramfs itself, in RAM.
+# Boot: host-timed, QEMU start to the first "~ # ". Loop: busybox time's "real" (10 ms steps). Others: dd's "copied, N seconds".
+== compare.py linux
+run 1: boot to prompt 1.315 s, fork+exec+exit x200 0.240 s, pipe 64 MiB 0.357 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 2: boot to prompt 1.349 s, fork+exec+exit x200 0.220 s, pipe 64 MiB 0.369 s, write 4 MiB file 0.013 s, read 4 MiB file 0.005 s
+run 3: boot to prompt 1.319 s, fork+exec+exit x200 0.220 s, pipe 64 MiB 0.368 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 4: boot to prompt 1.329 s, fork+exec+exit x200 0.230 s, pipe 64 MiB 0.358 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 5: boot to prompt 1.313 s, fork+exec+exit x200 0.230 s, pipe 64 MiB 0.357 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+linux: median (min to max) of 5 runs, in seconds
+  boot to prompt           1.319   (1.313 to 1.349)
+  fork+exec+exit x200      0.230   (0.220 to 0.240)
+  pipe 64 MiB              0.358   (0.357 to 0.369)
+  write 4 MiB file         0.014   (0.013 to 0.014)
+  read 4 MiB file          0.005   (0.005 to 0.005)
+== compare.py dunlin
+run 1: boot to prompt 0.118 s, fork+exec+exit x200 5.040 s, pipe 64 MiB 0.728 s, write 4 MiB file 0.680 s, read 4 MiB file 0.294 s
+run 2: boot to prompt 0.117 s, fork+exec+exit x200 5.210 s, pipe 64 MiB 0.727 s, write 4 MiB file 0.757 s, read 4 MiB file 0.288 s
+run 3: boot to prompt 0.123 s, fork+exec+exit x200 5.110 s, pipe 64 MiB 0.713 s, write 4 MiB file 0.775 s, read 4 MiB file 0.290 s
+run 4: boot to prompt 0.110 s, fork+exec+exit x200 5.150 s, pipe 64 MiB 0.713 s, write 4 MiB file 0.837 s, read 4 MiB file 0.322 s
+run 5: boot to prompt 0.113 s, fork+exec+exit x200 5.200 s, pipe 64 MiB 0.724 s, write 4 MiB file 0.782 s, read 4 MiB file 0.292 s
+dunlin: median (min to max) of 5 runs, in seconds
+  boot to prompt           0.117   (0.110 to 0.123)
+  fork+exec+exit x200      5.150   (5.040 to 5.210)
+  pipe 64 MiB              0.724   (0.713 to 0.728)
+  write 4 MiB file         0.775   (0.680 to 0.837)
+  read 4 MiB file          0.292   (0.288 to 0.322)
+
+== run 1's console, linux
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 1
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : syscon-reboot
+Platform Shutdown Device  : syscon-poweroff
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 327 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 71 KB
+Firmware Heap Offset      : 0x49000
+Firmware Heap Size        : 35 KB (total), 2 KB (reserved), 11 KB (used), 21 KB (free)
+Firmware Scratch Size     : 4096 B (total), 416 B (used), 3680 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 0
+Domain0 HARTs             : 0*
+Domain0 Region00          : 0x0000000000100000-0x0000000000100fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x0000000010000000-0x0000000010000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region02          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region03          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region04          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region05          : 0x000000000c400000-0x000000000c5fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region06          : 0x000000000c000000-0x000000000c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region07          : 0x0000000000000000-0xffffffffffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 0
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : sstc,zicntr,zihpm,zicboz,zicbom,sdtrig,svadu
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 2 bits
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Info       : 16 (0x0007fff8)
+Boot HART Debug Triggers  : 2 triggers
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+sh: can't access tty; job control turned off
+~ # time sh -c 'for i in $(seq 200); do /bin/busybox true; done'
+real	0m 0.24s
+user	0m 0.13s
+sys	0m 0.07s
+~ # dd if=/dev/zero bs=4096 count=16384 | dd of=/dev/null bs=4096
+16384+0 records in
+16384+0 records out
+67108864 bytes (64.0MB) copied, 0.354021 seconds, 180.8MB/s
+16384+0 records in
+16384+0 records out
+67108864 bytes (64.0MB) copied, 0.357212 seconds, 179.2MB/s
+~ # dd if=/dev/zero of=/tmp/f bs=4096 count=1024
+1024+0 records in
+1024+0 records out
+4194304 bytes (4.0MB) copied, 0.013641 seconds, 293.2MB/s
+~ # dd if=/tmp/f of=/dev/null bs=4096
+1024+0 records in
+1024+0 records out
+4194304 bytes (4.0MB) copied, 0.004753 seconds, 841.6MB/s
+~ # poweroff -f
+[    1.591208] reboot: Power down
+
+== run 1's console, dunlin
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 1
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : syscon-reboot
+Platform Shutdown Device  : syscon-poweroff
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 327 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 71 KB
+Firmware Heap Offset      : 0x49000
+Firmware Heap Size        : 35 KB (total), 2 KB (reserved), 11 KB (used), 21 KB (free)
+Firmware Scratch Size     : 4096 B (total), 416 B (used), 3680 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 0
+Domain0 HARTs             : 0*
+Domain0 Region00          : 0x0000000000100000-0x0000000000100fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x0000000010000000-0x0000000010000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region02          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region03          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region04          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region05          : 0x000000000c400000-0x000000000c5fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region06          : 0x000000000c000000-0x000000000c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region07          : 0x0000000000000000-0xffffffffffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 0
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : sstc,zicntr,zihpm,zicboz,zicbom,sdtrig,svadu
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 2 bits
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Info       : 16 (0x0007fff8)
+Boot HART Debug Triggers  : 2 triggers
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+dunlin 0.11.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80218418 (trap_entry)
+memory: RAM 0x80000000..0x88000000 (128 MiB), device tree at 0x87e00000 (6084 bytes)
+frames: 32768 in all: 512 firmware, 64 dunlin, 2 device tree, 32190 free
+paging: 70 frames of page tables, root at 0x80240000
+paging: on, satp = 0x8000000000080240
+paging: walk of 0x80211b90 (kmain): vpn 2 1 17, offset 0xb90
+  level 2: table 0x80240000 [  2] = 0x0000000020090401
+  level 1: table 0x80241000 [  1] = 0x0000000020090801
+  level 0: table 0x80242000 [ 17] = 0x00000000200844eb
+  -> frame 0x80211000 + offset = 0x80211b90, may r-x
+heap: Vec of 1000 squares at 0x2000000000, sum 333833500; Box at 0x2000002020 holds "dunlin"
+heap: 12 KiB mapped, 5 frames taken from the free list
+  page 0x2000000000 -> frame 0x80286000
+  page 0x2000001000 -> frame 0x80289000
+  page 0x2000002000 -> frame 0x8028a000
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 7 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x8028b000; the disk has 16384 sectors (8192 KiB)
+fs: 2048 blocks of 4096 bytes: bitmap at 1, 128 inodes at 2-3, data from 4
+main: starting /bin/init as pid 1; 32111 frames free
+sh: can't access tty; job control turned off
+~ # time sh -c 'for i in $(seq 200); do /bin/busybox true; done'
+real	0m 5.04s
+user	0m 0.00s
+sys	0m 0.00s
+~ # dd if=/dev/zero bs=4096 count=16384 | dd of=/dev/null bs=4096
+16384+0 records in
+16384+0 records out
+67108864 bytes (64.0MB) copied, 0.754478 seconds, 84.8MB/s
+16384+0 records in
+16384+0 records out
+67108864 bytes (64.0MB) copied, 0.727906 seconds, 87.9MB/s
+~ # dd if=/dev/zero of=/tmp/f bs=4096 count=1024
+1024+0 records in
+1024+0 records out
+4194304 bytes (4.0MB) copied, 0.680347 seconds, 5.9MB/s
+~ # dd if=/tmp/f of=/dev/null bs=4096
+1024+0 records in
+1024+0 records out
+4194304 bytes (4.0MB) copied, 0.293787 seconds, 13.6MB/s
+~ # exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31757 frames free; 354 fewer, and the heap grew by 354 pages

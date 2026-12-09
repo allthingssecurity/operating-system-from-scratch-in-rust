@@ -36,6 +36,7 @@ const O_EXCL: usize = 0o200;
 const O_TRUNC: usize = 0o1000;
 const O_APPEND: usize = 0o2000;
 const O_DIRECTORY: usize = 0o200000;
+const O_CLOEXEC: usize = 0o2000000; // chapter 11: close it at exec
 
 // Errors, with Linux's numbers.
 const ENOENT: isize = -2;
@@ -87,17 +88,24 @@ fn set(fd: usize, open: Open) {
 }
 
 /// openat(dirfd, path, flags, mode): open (or create) the file at
-/// `path` and return its number. Every path starts at / (there is no
-/// current directory yet), so dirfd must be AT_FDCWD.
+/// `path` and return its number. Chapter 11: a relative path starts at
+/// the current directory (dirfd AT_FDCWD); /dev/null and /dev/zero are
+/// not on the disk, dunlin makes them up.
 pub fn openat(dirfd: isize, path: usize, flags: usize) -> isize {
-    if dirfd != AT_FDCWD {
-        return EBADF;
-    }
-    let Ok(mut path) = space::read_str(root(), path, 256) else {
+    let Ok(path) = space::read_str(root(), path, 256) else {
         return EFAULT;
     };
-    if path.first() != Some(&b'/') {
-        path.insert(0, b'/');
+    if dirfd != AT_FDCWD && path.first() != Some(&b'/') {
+        return EBADF; // relative to another directory: not in dunlin
+    }
+    let path = process::resolve(&path);
+    let device = match &path[..] {
+        b"/dev/null" => Some(File::Null),
+        b"/dev/zero" => Some(File::Zero),
+        _ => None,
+    };
+    if let Some(device) = device {
+        return install(Arc::new(device), flags);
     }
     let inode = match files::lookup(&path) {
         Ok(_) if flags & O_CREAT != 0 && flags & O_EXCL != 0 => {
@@ -137,11 +145,20 @@ pub fn openat(dirfd: isize, path: usize, flags: usize) -> isize {
         return errno(e);
     }
     // Chapter 9: the lowest free descriptor, 0 to 15.
-    let file = Arc::new(File::Disk(SpinLock::new(open)));
-    match process::install(file) {
-        Some(fd) => fd as isize,
-        None => EMFILE,
+    install(Arc::new(File::Disk(SpinLock::new(open))), flags)
+}
+
+/// Put `file` in the lowest free slot; chapter 11: mark it to be closed
+/// at exec if the flags say O_CLOEXEC.
+fn install(file: Arc<File>, flags: usize) -> isize {
+    let Some(fd) = process::install(file) else {
+        return EMFILE;
+    };
+    process::with(|p| p.cloexec &= !(1 << fd));
+    if flags & O_CLOEXEC != 0 {
+        process::with(|p| p.cloexec |= 1 << fd);
     }
+    fd as isize
 }
 
 /// read(fd, buf, count): from the file's offset on; 0 at the end.
@@ -223,35 +240,82 @@ pub fn lseek(fd: usize, offset: isize, whence: usize) -> isize {
 }
 
 /// fstat(fd, statbuf): the file's facts, in Linux's 128-byte `struct
-/// stat` for riscv64 (include/uapi/asm-generic/stat.h).
+/// stat` for riscv64 (include/uapi/asm-generic/stat.h). Chapter 11:
+/// for the console, pipes and /dev files too.
 pub fn fstat(fd: usize, statbuf: usize) -> isize {
-    let Some(open) = get(fd) else {
+    let Some(file) = process::file(fd) else {
         return EBADF;
     };
-    let inode = match files::stat(open.inode) {
-        Ok(i) => i,
-        Err(e) => return errno(e),
+    let st = match &*file {
+        File::Disk(o) => {
+            let inode = o.lock_irq().inode;
+            match stat_inode(inode) {
+                Ok(st) => st,
+                Err(e) => return e,
+            }
+        }
+        File::PipeRead(_) | File::PipeWrite(_) => stat_bytes(0, S_IFIFO, 1, 0),
+        File::Socket(_) => stat_bytes(0, S_IFSOCK | 0o777, 1, 0),
+        // A character device: the console is Linux's (5, 1), /dev/null
+        // (1, 3), /dev/zero (1, 5); st_rdev holds major << 8 | minor.
+        File::Console => with_rdev(stat_bytes(0, S_IFCHR | 0o620, 1, 0), 0x501),
+        File::Null => with_rdev(stat_bytes(0, S_IFCHR | 0o666, 1, 0), 0x103),
+        File::Zero => with_rdev(stat_bytes(0, S_IFCHR | 0o666, 1, 0), 0x105),
     };
-    let mode: u32 = match inode.kind {
-        DIR => 0o040755,  // S_IFDIR, rwxr-xr-x
-        FILE => 0o100644, // S_IFREG, rw-r--r--
-        _ => 0,
-    };
-    let mut st = [0u8; 128];
-    let mut put = |at: usize, bytes: &[u8]| {
-        st[at..at + bytes.len()].copy_from_slice(bytes)
-    };
-    put(8, &(open.inode as u64).to_le_bytes()); // st_ino
-    put(16, &mode.to_le_bytes()); // st_mode
-    put(20, &(inode.links as u32).to_le_bytes()); // st_nlink
-    put(48, &(inode.size as u64).to_le_bytes()); // st_size
-    put(56, &(BLOCK as u32).to_le_bytes()); // st_blksize
-    let sectors = (inode.size as u64).div_ceil(BLOCK as u64) * 8;
-    put(64, &sectors.to_le_bytes()); // st_blocks, in 512-byte units
     match space::write_user(root(), statbuf, &st) {
         Ok(()) => 0,
         Err(()) => EFAULT,
     }
+}
+
+// st_mode's kinds (Linux include/uapi/linux/stat.h).
+const S_IFIFO: u32 = 0o010000;
+const S_IFSOCK: u32 = 0o140000;
+const S_IFCHR: u32 = 0o020000;
+const S_IFDIR: u32 = 0o040000;
+const S_IFREG: u32 = 0o100000;
+
+/// A `struct stat`: inode number, mode, links and size; everything
+/// else (owner, times) is 0.
+fn stat_bytes(ino: u32, mode: u32, links: u32, size: u64) -> [u8; 128] {
+    let mut st = [0u8; 128];
+    let mut put = |at: usize, bytes: &[u8]| {
+        st[at..at + bytes.len()].copy_from_slice(bytes)
+    };
+    put(8, &(ino as u64).to_le_bytes()); // st_ino
+    put(16, &mode.to_le_bytes()); // st_mode
+    put(20, &links.to_le_bytes()); // st_nlink
+    put(48, &size.to_le_bytes()); // st_size
+    put(56, &(BLOCK as u32).to_le_bytes()); // st_blksize
+    let sectors = size.div_ceil(BLOCK as u64) * 8;
+    put(64, &sectors.to_le_bytes()); // st_blocks, in 512-byte units
+    st
+}
+
+fn with_rdev(mut st: [u8; 128], rdev: u64) -> [u8; 128] {
+    st[32..40].copy_from_slice(&rdev.to_le_bytes()); // st_rdev
+    st
+}
+
+/// The `struct stat` of inode `n`. dunlinfs keeps no owner, no
+/// permissions and no times: every file says rwxr-xr-x, owned by user
+/// 0, last changed at time 0 (1 January 1970).
+pub fn stat_inode(n: u32) -> Result<[u8; 128], isize> {
+    let inode = files::stat(n).map_err(errno)?;
+    let mode = match inode.kind {
+        DIR => S_IFDIR | 0o755,
+        FILE => S_IFREG | 0o755,
+        _ => 0,
+    };
+    let (links, size) = (inode.links as u32, inode.size as u64);
+    Ok(stat_bytes(n, mode, links, size))
+}
+
+/// Chapter 11: the inode at a path from a program, for newfstatat,
+/// faccessat and chdir.
+pub fn lookup(path: usize) -> Result<u32, isize> {
+    let path = space::read_str(root(), path, 256).map_err(|_| EFAULT)?;
+    files::lookup(&process::resolve(&path)).map_err(errno)
 }
 
 /// getdents64(fd, buf, count): as many directory entries as fit, in
@@ -300,4 +364,9 @@ pub fn getdents64(fd: usize, buf: usize, count: usize) -> isize {
     }
     set(fd, open);
     out.len() as isize
+}
+
+/// Chapter 11: the inode behind `fd`, if it is a file (for mmap).
+pub fn inode_of(fd: usize) -> Option<u32> {
+    get(fd).map(|o| o.inode)
 }

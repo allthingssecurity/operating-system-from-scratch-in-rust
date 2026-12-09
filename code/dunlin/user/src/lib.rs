@@ -148,11 +148,19 @@ pub fn fork() -> isize {
 /// Replace this program with `path`, giving it `args` as argv. Only
 /// returns if that failed.
 pub fn exec(path: &CStr, args: &[&CStr]) -> isize {
+    exec_env(path, args, &[]) // no environment
+}
+
+/// Chapter 11: exec with an environment, `NAME=value` strings.
+pub fn exec_env(path: &CStr, args: &[&CStr], env: &[&CStr]) -> isize {
     let mut argv = [core::ptr::null::<c_char>(); 16];
     for (slot, arg) in argv.iter_mut().zip(args.iter().take(15)) {
         *slot = arg.as_ptr(); // the last slot stays null: the end
     }
-    let envp = [core::ptr::null::<c_char>()]; // no environment
+    let mut envp = [core::ptr::null::<c_char>(); 8];
+    for (slot, e) in envp.iter_mut().zip(env.iter().take(7)) {
+        *slot = e.as_ptr();
+    }
     let path = path.as_ptr() as usize;
     syscall(
         EXECVE,

@@ -89,3 +89,22 @@ pub fn wait() -> Key {
         trap::restore_interrupts(were_on);
     }
 }
+
+/// Chapter 11: is a key waiting (for ppoll)?
+pub fn waiting() -> bool {
+    KEYS.lock_irq().len > 0
+}
+
+/// Chapter 11: sleep until a key is waiting, and leave it there.
+pub fn wait_ready() {
+    loop {
+        let were_on = trap::interrupts_off();
+        if waiting() {
+            trap::restore_interrupts(were_on);
+            return;
+        }
+        WAITER.store(sched::current(), Relaxed);
+        sched::block();
+        trap::restore_interrupts(were_on);
+    }
+}

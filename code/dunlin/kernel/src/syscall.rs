@@ -9,7 +9,9 @@ use crate::sysnet::{
     SHUTDOWN, SOCKET,
 };
 use crate::trap::TrapFrame;
-use crate::{print, println, process, sched, sysfile, sysnet, trace, user};
+use crate::{
+    linux, print, println, process, sched, sysfile, sysnet, trace, user,
+};
 
 // Chapter 9: file descriptors and pipes.
 pub const DUP3: usize = 24;
@@ -18,6 +20,7 @@ pub const PIPE2: usize = 59;
 pub const READ: usize = 63;
 pub const WRITE: usize = 64;
 pub const EXIT: usize = 93;
+pub const EXIT_GROUP: usize = 94; // chapter 11: all threads (we have one)
 pub const SCHED_YIELD: usize = 124;
 pub const GETPID: usize = 172;
 // Chapter 7: processes.
@@ -33,8 +36,8 @@ const NO_SUCH_CALL: isize = -38; // ENOSYS: no call with this number
 
 /// Called by the trap handler for an `ecall` from U-mode.
 pub fn dispatch(frame: &mut TrapFrame) -> isize {
-    let r = &frame.regs; // x10..x17 are a0..a7
-    let (n, a0, a1, a2) = (r[17], r[10], r[11], r[12]);
+    let r = frame.regs; // x10..x17 are a0..a7 (chapter 11: a copy)
+    let (n, a0, a1, a2, a3) = (r[17], r[10], r[11], r[12], r[13]);
     let id = sched::current();
     let proc = process::current();
     let (name, result) = match n {
@@ -51,7 +54,7 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
         GETDENTS64 => ("getdents64", open::getdents64(a0, a1, a2)),
         LSEEK => ("lseek", open::lseek(a0, a1 as isize, a2)),
         FSTAT => ("fstat", open::fstat(a0, a1)),
-        EXIT => exit(id, a0 as i32),
+        EXIT | EXIT_GROUP => exit(id, a0 as i32),
         SCHED_YIELD => {
             sched::yield_now();
             ("sched_yield", 0)
@@ -59,8 +62,10 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
         GETPID => ("getpid", process::current().unwrap_or(id) as isize),
         GETPPID => ("getppid", process::parent() as isize),
         CLONE => ("clone", process::fork(frame, a0, a1)),
-        EXECVE => ("execve", process::exec(frame, a0, a1)),
-        WAIT4 => ("wait4", process::wait(a0 as isize, a1)),
+        // Chapter 11: execve passes the environment on; wait4 the
+        // child's CPU times; the rest of Linux's calls are in linux.rs.
+        EXECVE => ("execve", process::exec(frame, a0, a1, a2)),
+        WAIT4 => ("wait4", linux::wait4(a0, a1, a2, a3)),
         // Chapter 10: sockets.
         SOCKET if proc.is_some() => ("socket", sysnet::socket(a0, a1)),
         BIND if proc.is_some() => ("bind", sysnet::bind(a0, a1, a2)),
@@ -79,7 +84,15 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
             ("setsockopt", sysnet::setsockopt(a0, a1, a2))
         }
         SHUTDOWN if proc.is_some() => ("shutdown", sysnet::shutdown(a0, a1)),
-        _ => ("unknown", NO_SUCH_CALL),
+        _ if proc.is_none() => ("unknown", NO_SUCH_CALL),
+        // (The demo-no-linux feature: dunlin as chapter 9 left it.)
+        _ if cfg!(feature = "demo-no-linux") => {
+            ("unknown", linux::unknown(n, frame))
+        }
+        _ => match linux::call(n, frame) {
+            Some(answer) => answer,
+            None => ("unknown", linux::unknown(n, frame)),
+        },
     };
     if trace::on("sys") {
         // Chapter 9: a process by its PID, as strace would.
@@ -104,8 +117,9 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
                 println!("[trace sys] {who} clone({a0}, {a1:#x}) = {result}")
             }
             EXECVE => println!("[trace sys] {who} execve({a0:#x}) = {result}"),
+            // Chapter 11: with its options (1: WNOHANG).
             WAIT4 => println!(
-                "[trace sys] {who} wait4({}, {a1:#x}) = {result}",
+                "[trace sys] {who} wait4({}, {a1:#x}, {a2}) = {result}",
                 a0 as isize
             ),
             OPENAT => {
@@ -132,7 +146,26 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
             BIND | CONNECT | SENDTO | RECVFROM => println!(
                 "[trace sys] {who} {name}({a0}, {a1:#x}, {a2}) = {result}"
             ),
-            _ => println!("[trace sys] {who} call {n} = {result}"),
+            _ if name == "unknown" => {
+                println!("[trace sys] {who} call {n} = {result}")
+            }
+            // Chapter 11: Linux's calls, with as many arguments as each
+            // one has, in hexadecimal.
+            _ => {
+                let args = [a0, a1, a2, a3, r[14], r[15]];
+                let shown = &args[..linux::arg_count(name)];
+                print!("[trace sys] {who} {name}(");
+                for (i, a) in shown.iter().enumerate() {
+                    let comma = if i > 0 { ", " } else { "" };
+                    print!("{comma}{a:#x}");
+                }
+                // An address comes back in hexadecimal too.
+                if matches!(name, "brk" | "mmap") && result > 0 {
+                    println!(") = {result:#x}");
+                } else {
+                    println!(") = {result}");
+                }
+            }
         }
     }
     result

@@ -38,6 +38,8 @@ pub fn read(fd: usize, buf: usize, len: usize) -> isize {
             bytes
         }
         File::PipeWrite(_) => return EBADF, // not open for reading
+        File::Null => return 0,             // chapter 11: always at the end
+        File::Zero => vec![0; len.min(pipe::SIZE)],
     };
     match space::copy_out(root(), buf, &bytes) {
         Ok(()) => bytes.len() as isize,
@@ -51,8 +53,12 @@ pub fn write(fd: usize, buf: usize, len: usize) -> isize {
     let Some(file) = process::file(fd) else {
         return EBADF;
     };
-    if let File::Disk(_) = &*file {
-        return open::write(fd, buf, len);
+    match &*file {
+        File::Disk(_) => return open::write(fd, buf, len),
+        // Chapter 11: taken and forgotten. (Linux does not even look
+        // at the bytes: drivers/char/mem.c, write_null.)
+        File::Null | File::Zero => return len as isize,
+        _ => {}
     }
     if let File::Socket(id) = &*file {
         return sysnet::write(*id, buf, len); // chapter 10
@@ -73,7 +79,7 @@ pub fn write(fd: usize, buf: usize, len: usize) -> isize {
                 }
             }
             File::PipeRead(_) => return EBADF, // not open for writing
-            File::Disk(_) | File::Socket(_) => unreachable!("handled above"),
+            _ => unreachable!("handled above"),
         }
         done += n;
     }

@@ -17,6 +17,10 @@ pub enum File {
     PipeRead(Arc<Pipe>),
     PipeWrite(Arc<Pipe>),
     Socket(usize), // chapter 10: a network connection (net.rs)
+    // Chapter 11: Linux's /dev/null (reads end at once, writes vanish)
+    // and /dev/zero (reads give zeros).
+    Null,
+    Zero,
 }
 
 /// Slots per process: descriptors 0 to 15.
@@ -45,7 +49,7 @@ impl Drop for File {
             File::PipeRead(p) => p.close(false),
             File::PipeWrite(p) => p.close(true),
             File::Socket(id) => crate::net::close(*id),
-            File::Console | File::Disk(_) => {}
+            _ => {}
         }
     }
 }
@@ -59,6 +63,8 @@ impl File {
             File::PipeRead(p) => alloc::format!("pipe {} read", p.id),
             File::PipeWrite(p) => alloc::format!("pipe {} write", p.id),
             File::Socket(id) => alloc::format!("socket {id}"),
+            File::Null => "/dev/null".into(),
+            File::Zero => "/dev/zero".into(),
         }
     }
 }

@@ -9,6 +9,13 @@
 
 /// Program header type 1: "load these bytes into memory".
 pub const LOAD: u32 = 1;
+/// e_type: 2, a program at fixed addresses; 3 (chapter 11), one that
+/// may go anywhere: the loader picks a base and adds it to every
+/// address in the file (a static-pie, such as busybox).
+pub const EXEC: u16 = 2;
+pub const DYN: u16 = 3;
+/// The size of one program header in an ELF64 file.
+pub const PH_SIZE: usize = 56;
 /// Program header flags: may run, may write, may read.
 pub const PF_X: u32 = 1;
 pub const PF_W: u32 = 2;
@@ -17,7 +24,7 @@ pub const PF_R: u32 = 4;
 /// What the 64-byte file header says.
 #[derive(Debug, PartialEq)]
 pub struct Header {
-    pub kind: u16,    // e_type: 2 = an executable at fixed addresses
+    pub kind: u16,    // e_type: EXEC or (chapter 11) DYN
     pub machine: u16, // e_machine: 243 = RISC-V
     pub entry: u64,   // e_entry: the address of the first instruction
     pub phoff: u64,   // e_phoff: where the program headers start
@@ -66,9 +73,6 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 
-/// The size of one program header in an ELF64 file.
-const PH_SIZE: usize = 56;
-
 impl<'a> Elf<'a> {
     /// Check the header and the program-header table; every later
     /// read stays inside `bytes`.
@@ -92,7 +96,7 @@ impl<'a> Elf<'a> {
         if header.machine != 243 {
             return Err(Error::NotRiscV(header.machine));
         }
-        if header.kind != 2 {
+        if header.kind != EXEC && header.kind != DYN {
             return Err(Error::NotExecutable(header.kind));
         }
         let table = header.phnum as u64 * PH_SIZE as u64;
@@ -108,7 +112,10 @@ impl<'a> Elf<'a> {
             if end.is_none_or(|end| end > bytes.len() as u64) {
                 return Err(Error::OutsideFile(n));
             }
-            if s.filesz > s.memsz {
+            // Only a LOAD segment goes into memory. (Chapter 11:
+            // busybox's first header, RISC-V attributes, has 0x78 bytes
+            // in the file and none in memory, and that is fine.)
+            if s.kind == LOAD && s.filesz > s.memsz {
                 return Err(Error::FileBiggerThanMemory(n));
             }
         }
@@ -184,6 +191,15 @@ mod tests {
         let mut f = tiny();
         f[0x12] = 62; // x86-64
         assert_eq!(Elf::parse(&f).err(), Some(Error::NotRiscV(62)));
+    }
+
+    #[test]
+    fn takes_a_program_that_may_go_anywhere() {
+        let mut f = tiny();
+        f[0x10] = 3; // DYN, as busybox is
+        assert_eq!(Elf::parse(&f).unwrap().header.kind, DYN);
+        f[0x10] = 4; // a core dump: not a program
+        assert_eq!(Elf::parse(&f).err(), Some(Error::NotExecutable(4)));
     }
 
     #[test]

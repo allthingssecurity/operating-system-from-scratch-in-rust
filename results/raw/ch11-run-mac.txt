@@ -1,0 +1,431 @@
+# code/ch11-busybox/run.sh at the ch11 snapshot. Apple silicon Mac (M4 Pro), macOS 27.2.1, QEMU 10.1.3, rustc 1.100.1, 2026-12-08. Terminal escape sequences removed by run.sh.
+== demo-no-auxv: chapter 7's stack
+main: starting /bin/init as pid 1; 32042 frames free
+dunlin$ busybox
+user: task 3 (busybox) killed: load page fault (scause 13)
+  sepc  = 0x40007936  stval = 0xab0
+dunlin$ exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31720 frames free; 322 fewer, and the heap grew by 322 pages
+[QEMU exit code 0]
+== demo-no-linux: none of linux.rs
+main: starting /bin/init as pid 1; 32046 frames free
+dunlin$ busybox
+dunlin: pid 3 (busybox) made system call 96 (0x400fcfb8, 0xe0, 0x7): no such call, ENOSYS
+dunlin: pid 3 (busybox) made system call 174 (0x7ffffff8, 0x2f, 0x7ffffff7): no such call, ENOSYS
+dunlin: pid 3 (busybox) made system call 29 (0x2, 0x5413, 0x7ffffe20): no such call, ENOSYS
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+BusyBox is copyrighted by many authors between 1998-2015.
+Licensed under GPLv2. See source distribution for detailed
+copyright notices.
+
+Usage: busybox [function [arguments]...]
+   or: busybox --list[-full]
+   or: busybox --install [-s] [DIR]
+   or: function [arguments]...
+
+	BusyBox is a multi-call binary that combines many common Unix
+	utilities into a single executable.  Most people will create a
+	link to busybox for each function they wish to use and BusyBox
+	will act like whatever it was invoked as.
+
+Currently defined functions:
+	[, [[, acpid, add-shell, addgroup, adduser, adjtimex, arch, arp,
+	arping, ash, awk, base64, basename, bbconfig, bc, beep, blkdiscard,
+	blkid, blockdev, brctl, bunzip2, bzcat, bzip2, cal, cat, chattr, chgrp,
+	chmod, chown, chpasswd, chroot, chvt, cksum, clear, cmp, comm, cp,
+	cpio, crond, crontab, cryptpw, cttyhack, cut, date, dc, dd, deallocvt,
+	delgroup, deluser, depmod, df, diff, dirname, dmesg, dnsdomainname,
+	dos2unix, du, dumpkmap, echo, egrep, eject, env, ether-wake, expand,
+	expr, factor, fallocate, false, fatattr, fbset, fbsplash, fdflush,
+	fdisk, fgrep, find, findfs, flock, fold, free, fsck, fstrim, fsync,
+	fuser, getopt, getty, grep, groups, gunzip, gzip, halt, hd, head,
+	hexdump, hostid, hostname, hwclock, id, ifconfig, ifdown, ifenslave,
+	ifup, init, inotifyd, insmod, install, ionice, iostat, ip, ipaddr,
+	ipcalc, ipcrm, ipcs, iplink, ipneigh, iproute, iprule, iptunnel,
+	kbd_mode, kill, killall, killall5, klogd, last, less, link, linux32,
+	linux64, ln, loadfont, loadkmap, logger, login, logread, losetup, ls,
+	lsattr, lsblk, lsmod, lsof, lsusb, lzcat, lzma, lzop, lzopcat,
+	makemime, md5sum, mdev, mesg, microcom, mkdir, mkdosfs, mkfifo,
+	mkfs.vfat, mknod, mkpasswd, mkswap, mktemp, modinfo, modprobe, more,
+	mount, mountpoint, mpstat, mv, nameif, nanddump, nandwrite, nbd-client,
+	nc, netstat, nice, nl, nmeter, nohup, nologin, nproc, nsenter,
+	nslookup, ntpd, od, openvt, partprobe, passwd, paste, pgrep, pidof,
+	ping, ping6, pipe_progress, pivot_root, pkill, pmap, poweroff,
+	printenv, printf, ps, pscan, pstree, pwd, pwdx, raidautorun, rdate,
+	rdev, readahead, readlink, realpath, reboot, reformime, remove-shell,
+	renice, reset, resize, rev, rfkill, rm, rmdir, rmmod, route, run-parts,
+	sed, sendmail, seq, setconsole, setfont, setkeycodes, setlogcons,
+	setpriv, setserial, setsid, sh, sha1sum, sha256sum, sha384sum, sha3sum,
+	sha512sum, showkey, shred, shuf, slattach, sleep, sort, split,
+	ssl_client, stat, strings, stty, su, sum, swapoff, swapon, switch_root,
+	sync, sysctl, syslogd, tac, tail, tar, tee, test, time, timeout, top,
+	touch, tr, traceroute, traceroute6, tree, true, truncate, tty, ttysize,
+	tunctl, udhcpc, udhcpc6, umount, uname, unexpand, uniq, unix2dos,
+	unlink, unlzma, unlzop, unshare, unxz, unzip, uptime, usleep, uudecode,
+	uuencode, uuidgen, vconfig, vi, vlock, vmstat, volname, watch,
+	watchdog, wc, wget, which, who, whoami, whois, xargs, xxd, xzcat, yes,
+	zcat, zcip
+dunlin$ busybox echo hello
+dunlin: pid 4 (busybox) made system call 96 (0x400fcfb8, 0xe0, 0x7): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 174 (0x7ffffff8, 0x2f, 0x7ffffff7): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 176 (0x0, 0x7fffff30, 0x7fffff30): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x0, 0x400e01b0, 0x7ffffc58): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x0, 0x400e01b8, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 144 (0xffffffffffffffda, 0x0, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x2, 0x7ffffc58, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x0, 0x400e01b0, 0x7ffffc58): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x0, 0x400e01b8, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 146 (0xffffffffffffffda, 0x0, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 135 (0x2, 0x7ffffc58, 0x0): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 214 (0x0, 0x7fffffd8, 0x3fecc4): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 214 (0x2000, 0x7fffffd8, 0x3fecc4): no such call, ENOSYS
+dunlin: pid 4 (busybox) made system call 222 (0x0, 0x2000, 0x0): no such call, ENOSYS
+echo: out of memory
+dunlin$ exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31723 frames free; 323 fewer, and the heap grew by 323 pages
+[QEMU exit code 0]
+== DUNLIN_TRACE=sys: sh, then ls -l /etc
+main: starting /bin/init as pid 1; 32042 frames free
+[trace sys] pid 1 clone(17, 0x0) = 2
+[trace sys] pid 2 execve(0x400020af) = 0
+[trace sys] pid 2 set_tid_address(0x400fcfb8) = 2
+[trace sys] pid 2 getuid() = 0
+[trace sys] pid 2 brk(0x0) = 0x400fd000
+[trace sys] pid 2 brk(0x400ff000) = 0x400ff000
+[trace sys] pid 2 mmap(0x400fd000, 0x1000, 0x0, 0x32, 0xffffffffffffffff, 0x0) = 0x400fd000
+[trace sys] pid 2 mmap(0x0, 0x1000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffde000
+[trace sys] pid 2 mmap(0x0, 0x1000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffdd000
+[trace sys] pid 2 getpid() = 2
+[trace sys] pid 2 mmap(0x0, 0x2000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffdb000
+[trace sys] pid 2 rt_sigprocmask(0x1, 0x7ffffa90, 0x0) = 0
+[trace sys] pid 2 rt_sigaction(0x11, 0x7ffffa70, 0x0) = 0
+[trace sys] pid 2 getppid(0x7ffde7d0, 0x0, 0x9, 0x20, 0x4, 0x8) = 1
+[trace sys] pid 2 uname(0x7ffffc20) = 0
+[trace sys] pid 2 mmap(0x0, 0x1000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffda000
+[trace sys] pid 2 getcwd(0x7fffed60, 0x1000) = 2
+[trace sys] pid 2 ioctl(0x0, 0x5413, 0x7ffffdb8) = 0
+[trace sys] pid 2 ioctl(0x1, 0x5413, 0x7ffffdb8) = 0
+[trace sys] pid 2 rt_sigaction(0x1, 0x7ffffc30, 0x7ffffc50) = 0
+[trace sys] pid 2 rt_sigaction(0x2, 0x0, 0x7ffffca0) = 0
+[trace sys] pid 2 rt_sigaction(0x2, 0x7ffffc80, 0x0) = 0
+[trace sys] pid 2 rt_sigaction(0x3, 0x0, 0x7ffffca0) = 0
+[trace sys] pid 2 rt_sigaction(0x3, 0x7ffffc80, 0x0) = 0
+[trace sys] pid 2 rt_sigaction(0xf, 0x0, 0x7ffffca0) = 0
+[trace sys] pid 2 rt_sigaction(0xf, 0x7ffffc80, 0x0) = 0
+[trace sys] pid 2 mmap(0x0, 0x4000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffd6000
+[trace sys] pid 2 openat(-100, "/dev/tty", 0o100002) = -2
+[trace sys] pid 2 ioctl(0x2, 0x5413, 0x7ffffd58) = 0
+[trace sys] pid 2 fcntl(0x2, 0x406, 0xa) = 10
+[trace sys] pid 2 fcntl(0xa, 0x2, 0x1) = 0
+[trace sys] pid 2 ioctl(0xa, 0x540f, 0x7ffffd5c) = -25
+sh: [trace sys] pid 2 writev(0x2, 0x7ffffac0, 0x2) = 4
+can't access tty; job control turned off[trace sys] pid 2 writev(0x2, 0x7ffffb10, 0x2) = 40
+
+[trace sys] pid 2 writev(0x2, 0x7ffffc90, 0x1) = 1
+[trace sys] pid 2 close(10) = 0
+[trace sys] pid 2 ioctl(0x0, 0x5401, 0x7ffff9b0) = 0
+[trace sys] pid 2 openat(-100, "/.ash_history", 0o100000) = -2
+[trace sys] pid 2 mmap(0x0, 0x7000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffcf000
+[trace sys] pid 2 ioctl(0x0, 0x5402, 0x7ffff9f0) = 0
+[trace sys] pid 2 ioctl(0x0, 0x5413, 0x7ffff8a0) = 0
+[trace sys] pid 2 getuid() = 0
+~ # [trace sys] pid 2 writev(0x2, 0x7ffff7a0, 0x1) = 4
+[trace sys] pid 2 ppoll(0x7ffff9a8, 0x1, 0x7ffff8c0) = 0
+[trace sys] pid 2 writev(0x2, 0x7ffff870, 0x1) = 4
+[trace sys] pid 2 rt_sigaction(0x1c, 0x7ffff8c0, 0x7ffff8e0) = 0
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+l[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+s[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+ [trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+-[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+l[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+ [trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+/[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+e[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+t[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+c[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+
+[trace sys] pid 2 write(2, 0x7ffff8ff, 1) = 1
+[trace sys] pid 2 nanosleep(0x7ffff8f0, 0x7ffff8f0) = 0
+[trace sys] pid 2 munmap(0x7ffcf000, 0x7000) = 0
+[trace sys] pid 2 openat(-100, "/.ash_history", 0o102101) = 3
+[trace sys] pid 2 write(3, 0x7ffdb040, 11) = 11
+[trace sys] pid 2 close(3) = 0
+[trace sys] pid 2 ioctl(0x0, 0x5402, 0x7ffff9b0) = 0
+[trace sys] pid 2 rt_sigaction(0x1c, 0x7ffff8c0, 0x0) = 0
+[trace sys] pid 2 newfstatat(0xffffffffffffff9c, 0x7ffdd170, 0x7ffff7e0, 0x0) = 0
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff8f8, 0x0) = 0
+[trace sys] pid 2 clone(16657, 0x7ffff990) = 3
+[trace sys] pid 2 rt_sigprocmask(0x1, 0x7ffff8e8, 0x7ffff8e8) = 0
+[trace sys] pid 3 rt_sigaction(0x2, 0x7ffff7f0, 0x0) = 0
+[trace sys] pid 3 rt_sigaction(0xf, 0x7ffff7f0, 0x0) = 0
+[trace sys] pid 3 rt_sigaction(0x3, 0x7ffff7f0, 0x0) = 0
+[trace sys] pid 3 rt_sigprocmask(0x1, 0x7ffff8e8, 0x7ffff8e8) = 0
+[trace sys] pid 3 execve(0x7ffdd1a0) = 0
+[trace sys] pid 3 set_tid_address(0x400fcfb8) = 3
+[trace sys] pid 3 getuid() = 0
+[trace sys] pid 3 clock_gettime(0x0, 0x7ffffd90) = 0
+[trace sys] pid 3 ioctl(0x0, 0x5413, 0x7ffffd40) = 0
+[trace sys] pid 3 ioctl(0x1, 0x5413, 0x7ffffd88) = 0
+[trace sys] pid 3 brk(0x0) = 0x400fd000
+[trace sys] pid 3 brk(0x400ff000) = 0x400ff000
+[trace sys] pid 3 mmap(0x400fd000, 0x1000, 0x0, 0x32, 0xffffffffffffffff, 0x0) = 0x400fd000
+[trace sys] pid 3 mmap(0x0, 0x1000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffde000
+[trace sys] pid 3 newfstatat(0xffffffffffffff9c, 0x7ffffff5, 0x7ffffc50, 0x100) = 0
+[trace sys] pid 3 openat(-100, "/etc", 0o2300000) = 3
+[trace sys] pid 3 fcntl(0x3, 0x2, 0x1) = 0
+[trace sys] pid 3 mmap(0x0, 0x2000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffdc000
+[trace sys] pid 3 getdents64(3, 0x7ffdc048, 2048) = 24
+[trace sys] pid 3 newfstatat(0xffffffffffffff9c, 0x7ffde430, 0x7ffffbf0, 0x100) = 0
+[trace sys] pid 3 getdents64(3, 0x7ffdc048, 2048) = 0
+[trace sys] pid 3 close(3) = 0
+[trace sys] pid 3 munmap(0x7ffdc000, 0x2000) = 0
+[trace sys] pid 3 ioctl(0x1, 0x5413, 0x7ffff9b8) = 0
+total 4
+[trace sys] pid 3 writev(0x1, 0x7ffff960, 0x2) = 8
+[trace sys] pid 3 openat(-100, "/etc/passwd", 0o2100000) = -2
+[trace sys] pid 3 openat(-100, "/etc/group", 0o2100000) = -2
+[trace sys] pid 3 openat(-100, "/etc/localtime", 0o2104000) = -2
+-rwxr-xr-x    1 0        0               68 Jan  1 00:00 motd
+[trace sys] pid 3 writev(0x1, 0x7ffffc30, 0x2) = 72
+[trace sys] pid 3 exit(0)
+[trace sys] pid 2 wait4(-1, 0x7ffff87c, 0) = 3
+[trace sys] pid 2 wait4(-1, 0x7ffff87c, 1) = -10
+[trace sys] pid 2 ioctl(0x0, 0x5401, 0x7ffff9b0) = 0
+[trace sys] pid 2 mmap(0x0, 0x7000, 0x3, 0x22, 0xffffffffffffffff, 0x0) = 0x7ffcf000
+[trace sys] pid 2 ioctl(0x0, 0x5402, 0x7ffff9f0) = 0
+[trace sys] pid 2 ioctl(0x0, 0x5413, 0x7ffff8a0) = 0
+[trace sys] pid 2 getuid() = 0
+~ # [trace sys] pid 2 writev(0x2, 0x7ffff7a0, 0x1) = 4
+[trace sys] pid 2 ppoll(0x7ffff9a8, 0x1, 0x7ffff8c0) = 0
+[trace sys] pid 2 writev(0x2, 0x7ffff870, 0x1) = 4
+[trace sys] pid 2 rt_sigaction(0x1c, 0x7ffff8c0, 0x7ffff8e0) = 0
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+e[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+x[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+i[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+t[trace sys] pid 2 writev(0x2, 0x7ffff7c0, 0x1) = 1
+[trace sys] pid 2 rt_sigprocmask(0x0, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 ppoll(0x7ffff7f0, 0x1, 0x0) = 1
+[trace sys] pid 2 rt_sigprocmask(0x2, 0x7ffff708, 0x7ffff708) = 0
+[trace sys] pid 2 read(0, 0x7ffffa39, 1) = 1
+
+[trace sys] pid 2 write(2, 0x7ffff8ff, 1) = 1
+[trace sys] pid 2 nanosleep(0x7ffff8f0, 0x7ffff8f0) = 0
+[trace sys] pid 2 munmap(0x7ffcf000, 0x7000) = 0
+[trace sys] pid 2 openat(-100, "/.ash_history", 0o102101) = 3
+[trace sys] pid 2 write(3, 0x7ffdb040, 5) = 5
+[trace sys] pid 2 close(3) = 0
+[trace sys] pid 2 ioctl(0x0, 0x5402, 0x7ffff9b0) = 0
+[trace sys] pid 2 rt_sigaction(0x1c, 0x7ffff8c0, 0x0) = 0
+[trace sys] pid 2 exit(0)
+[trace sys] pid 1 wait4(-1, 0x7ffffe74, 0) = 2
+[trace sys] pid 1 wait4(-1, 0x7ffffe74, 0) = -10
+init: the shell exited with code 0
+[trace sys] pid 1 write(1, 0x7ffffdc8, 35) = 35
+[trace sys] pid 1 exit(0)
+main: /bin/init exited with code 0
+main: 31726 frames free; 316 fewer, and the heap grew by 316 pages
+[QEMU exit code 0]
+== DUNLIN_TRACE=exec,proc: one command
+main: starting /bin/init as pid 1; 32042 frames free
+[trace exec] init: 15728 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x1eaa bytes -> 0x40000000, 0x1eaa bytes
+[trace exec]   LOAD r-- file 0x3000, 0x0aab bytes -> 0x40002000, 0x0aab bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace proc] pid 1 fork: child 2, 35 pages copied
+[trace exec] sh: 1030448 bytes; type 3, machine 243, entry 0x780c, 8 program headers
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace exec]   LOAD r-x file 0x0000, 0xf7f30 bytes -> 0x40000000, 0xf7f30 bytes
+[trace exec]   LOAD rw- file 0xf8138, 0x3205 bytes -> 0x400f8138, 0x4e90 bytes
+[trace exec]   type 0x2: not LOAD, skipped
+[trace exec]   type 0x4: not LOAD, skipped
+[trace exec]   type 0x6474e550: not LOAD, skipped
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x6474e552: not LOAD, skipped
+[trace proc] pid 2 exec sh: 39 frames of the old program freed
+sh: can't access tty; job control turned off
+~ # /bin/busybox true
+[trace proc] pid 2 fork: child 3, 296 pages copied
+[trace exec] busybox: 1030448 bytes; type 3, machine 243, entry 0x780c, 8 program headers
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace exec]   LOAD r-x file 0x0000, 0xf7f30 bytes -> 0x40000000, 0xf7f30 bytes
+[trace exec]   LOAD rw- file 0xf8138, 0x3205 bytes -> 0x400f8138, 0x4e90 bytes
+[trace exec]   type 0x2: not LOAD, skipped
+[trace exec]   type 0x4: not LOAD, skipped
+[trace exec]   type 0x6474e550: not LOAD, skipped
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x6474e552: not LOAD, skipped
+[trace proc] pid 3 exec busybox: 300 frames of the old program freed
+[trace proc] pid 3 exit(0): 289 frames freed
+[trace proc] pid 2 wait: child 3 ended, code 0
+~ # exit
+[trace proc] pid 2 exit(0): 300 frames freed
+[trace proc] pid 1 wait: child 2 ended, code 0
+init: the shell exited with code 0
+[trace proc] pid 1 exit(0): 39 frames freed
+main: /bin/init exited with code 0
+main: 31726 frames free; 316 fewer, and the heap grew by 316 pages
+[QEMU exit code 0]
+== a busybox sh session
+main: starting /bin/init as pid 1; 32042 frames free
+sh: can't access tty; job control turned off
+~ # uname -a
+dunlin dunlin 0.11.0 An Operating System from Scratch in Rust riscv64 Linux
+~ # ls -l /bin/busybox /usr/bin/ls
+-rwxr-xr-x  311 0        0          1030448 Jan  1 00:00 /bin/busybox
+-rwxr-xr-x  311 0        0          1030448 Jan  1 00:00 /usr/bin/ls
+~ # ls /usr/bin | wc -l
+310
+~ # cd /etc
+/etc # pwd
+/etc
+/etc # cat motd | grep -c dunlin
+dunlin: pid 7 (cat) made system call 71 (0x1, 0x3, 0x0): no such call, ENOSYS
+1
+/etc # echo hello > /tmp/a; cat /tmp/a; wc -c /tmp/a
+dunlin: pid 9 (cat) made system call 71 (0x1, 0x3, 0x0): no such call, ENOSYS
+hello
+6 /tmp/a
+/etc # seq 3 | while read i; do echo line $i; done
+line 1
+line 2
+line 3
+/etc # for i in 1 2 3; do /bin/busybox true; done; echo done
+done
+/etc # dd if=/dev/zero bs=4096 count=64 | wc -c
+64+0 records in
+64+0 records out
+262144 bytes (256.0KB) copied, 0.257483 seconds, 994.2KB/s
+262144
+/etc # sleep 1; date
+Thu Jan  1 00:00:20 UTC 1970
+/etc # ps
+dunlin: pid 20 (ps) made system call 179 (0x7ffffbf8, 0x7ffffed8, 0x7ffffed8): no such call, ENOSYS
+PID   USER     TIME  COMMAND
+ps: can't open '/proc': No such file or directory
+/etc # exit
+init: the shell exited with code 1
+main: /bin/init exited with code 1
+main: 31691 frames free; 351 fewer, and the heap grew by 351 pages
+[QEMU exit code 1]
+== vi and wget
+main: starting /bin/init as pid 1; 32042 frames free
+sh: can't access tty; job control turned off
+~ # vi /tmp/v
+~~~~~~~~~~~~~~~~~~~~~~- /tmp/v 1/1 100%I /tmp/v 1/1 100%hello from vi- /tmp/v [Modified] 1/1 100%:wqdunlin: pid 3 (vi) made system call 46 (0x3, 0xe, 0x0): no such call, ENOSYS
+'/tmp/v' 1L, 14C~ # cat /tmp/v
+dunlin: pid 4 (cat) made system call 71 (0x1, 0x3, 0x0): no such call, ENOSYS
+hello from vi
+~ # wget -O - http://10.0.2.2:8000/
+Connecting to 10.0.2.2:8000 (10.0.2.2:8000)
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbf0, 0x7ffffc10): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbe0, 0x7ffffc00): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+dunlin: pid 5 (wget) made system call 103 (0x0, 0x7ffffbc0, 0x7ffffbe0): no such call, ENOSYS
+writing to stdout
+hello from the Mac
+-                    100% |********************************|    19  0:00:00 ETA
+written to stdout
+~ # exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31705 frames free; 337 fewer, and the heap grew by 337 pages
+[QEMU exit code 0]
+== test.sh
+test paths_are_made_absolute ... ok
+test auxv_follows_the_environment ... ok
+selftest: 35 passed, 0 failed
+PASS: QEMU exit code 0
+== compare.py linux
+run 1: boot to prompt 1.315 s, fork+exec+exit x200 0.240 s, pipe 64 MiB 0.357 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 2: boot to prompt 1.349 s, fork+exec+exit x200 0.220 s, pipe 64 MiB 0.369 s, write 4 MiB file 0.013 s, read 4 MiB file 0.005 s
+run 3: boot to prompt 1.319 s, fork+exec+exit x200 0.220 s, pipe 64 MiB 0.368 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 4: boot to prompt 1.329 s, fork+exec+exit x200 0.230 s, pipe 64 MiB 0.358 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+run 5: boot to prompt 1.313 s, fork+exec+exit x200 0.230 s, pipe 64 MiB 0.357 s, write 4 MiB file 0.014 s, read 4 MiB file 0.005 s
+linux: median (min to max) of 5 runs, in seconds
+  boot to prompt           1.319   (1.313 to 1.349)
+  fork+exec+exit x200      0.230   (0.220 to 0.240)
+  pipe 64 MiB              0.358   (0.357 to 0.369)
+  write 4 MiB file         0.014   (0.013 to 0.014)
+  read 4 MiB file          0.005   (0.005 to 0.005)
+== compare.py dunlin
+run 1: boot to prompt 0.118 s, fork+exec+exit x200 5.040 s, pipe 64 MiB 0.728 s, write 4 MiB file 0.680 s, read 4 MiB file 0.294 s
+run 2: boot to prompt 0.117 s, fork+exec+exit x200 5.210 s, pipe 64 MiB 0.727 s, write 4 MiB file 0.757 s, read 4 MiB file 0.288 s
+run 3: boot to prompt 0.123 s, fork+exec+exit x200 5.110 s, pipe 64 MiB 0.713 s, write 4 MiB file 0.775 s, read 4 MiB file 0.290 s
+run 4: boot to prompt 0.110 s, fork+exec+exit x200 5.150 s, pipe 64 MiB 0.713 s, write 4 MiB file 0.837 s, read 4 MiB file 0.322 s
+run 5: boot to prompt 0.113 s, fork+exec+exit x200 5.200 s, pipe 64 MiB 0.724 s, write 4 MiB file 0.782 s, read 4 MiB file 0.292 s
+dunlin: median (min to max) of 5 runs, in seconds
+  boot to prompt           0.117   (0.110 to 0.123)
+  fork+exec+exit x200      5.150   (5.040 to 5.210)
+  pipe 64 MiB              0.724   (0.713 to 0.728)
+  write 4 MiB file         0.775   (0.680 to 0.837)
+  read 4 MiB file          0.292   (0.288 to 0.322)
+ch11: OK

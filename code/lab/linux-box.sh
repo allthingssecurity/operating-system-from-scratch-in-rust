@@ -37,8 +37,11 @@ case $CMD in
     else
       # Only the lab folder is mounted (read-only, for the setup script);
       # chapter code is copied in with `run`, so the VM builds on its own disk.
+      # No containerd: the template installs it by default, the book never
+      # uses it, and it slows the first start.
       L create --name="$BOX" --cpus="$BOX_CPUS" --memory="$BOX_MEMORY" \
-        --disk="$BOX_DISK" --mount-only "$LAB" --tty=false "$BOX_TEMPLATE" || exit 1
+        --disk="$BOX_DISK" --mount-only "$LAB" --containerd=none \
+        --tty=false "$BOX_TEMPLATE" || exit 1
     fi
     L start "$BOX" || exit 1
     in_box "sh '$LAB/inside-linux-box-setup.sh'"

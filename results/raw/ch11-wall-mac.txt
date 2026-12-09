@@ -1,0 +1,20 @@
+# ch11 wall: chapter 10's dunlin (tag ch10, dunlin 0.10.0) with Alpine's busybox copied to /bin/busybox. Apple silicon Mac, macOS 27.2.1, QEMU 10.1.3, rustc 1.100.1, 2026-12-08
+# DUNLIN_TRACE=exec; typed at dsh: busybox, exit
+main: starting /bin/init as pid 1; 32050 frames free
+[trace exec] init: 15672 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x1d4c bytes -> 0x40000000, 0x1d4c bytes
+[trace exec]   LOAD r-- file 0x3000, 0x0a73 bytes -> 0x40002000, 0x0a73 bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace exec] dsh: 31920 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x4a52 bytes -> 0x40000000, 0x4a52 bytes
+[trace exec]   LOAD r-- file 0x6000, 0x19eb bytes -> 0x40005000, 0x19eb bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+dunlin$ busybox
+exec: busybox: not a program we can run: NotExecutable(3)
+dsh: busybox: cannot run it (error -8)
+dunlin$ exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31727 frames free; 323 fewer, and the heap grew by 323 pages

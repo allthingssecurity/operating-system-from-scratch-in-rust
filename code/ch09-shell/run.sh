@@ -38,7 +38,7 @@ session() {  # session TITLE EXPECTED_EXIT_CODE PROFILE FEATURES LINE...
 session "the line editor" 0 debug "" \
     'echo hello wrold\x7f\x7f\x7f\x7forld' exit
 echo "== the same, with each 0x08 shown as ^H (cat -v)"
-tr -d '\r' <"$log" | grep '^dunlin\$ echo' | cat -v
+tr -d '\r' <"$log" | grep -a '^dunlin\$ echo' | cat -v
 grep -q '^hello world$' <(tr -d '\r' <"$log") || ok=0
 
 session "a session" 0 debug "" "ls /bin" "cat /etc/motd" \
@@ -72,7 +72,7 @@ for profile in debug release; do
     for _ in $(seq "${COST_RUNS:-5}"); do
         "$here/session.sh" "$profile" "" "producer 16 | consumer" exit
         echo "== $profile: producer 16 | consumer"
-        tr -d '\r' <"$log" | grep '^consumer:'
+        tr -d '\r' <"$log" | grep -a '^consumer:'
     done
 done
 cargo build --quiet

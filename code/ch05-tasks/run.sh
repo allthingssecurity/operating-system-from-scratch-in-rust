@@ -57,7 +57,7 @@ boot() {  # boot FEATURES EXPECTED_EXIT_CODE|hang [KEYS_SCRIPT]
 boot demo-one-thing 0 "$keys"
 grep -q "^key 0x68 'h' typed at" "$log" || ok=0
 boot demo-ab 0
-[[ $(tr -d '\r' <"$log" | grep -E '^[AB] [0-9]$' | tr '\n' ' ') == \
+[[ $(tr -d '\r' <"$log" | grep -aE '^[AB] [0-9]$' | tr '\n' ' ') == \
     "A 1 B 1 A 2 B 2 A 3 B 3 " ]] || ok=0
 boot demo-hog hang
 grep -q '^hog: working, never yielding' "$log" || ok=0

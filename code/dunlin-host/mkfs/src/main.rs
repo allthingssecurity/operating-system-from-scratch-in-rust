@@ -5,9 +5,13 @@
 //!
 //! IMAGE is overwritten. Every file and folder under FOLDER goes on the
 //! disk with the same path ("FOLDER/bin/ls" becomes "/bin/ls"), in name
-//! order, so the same folder always gives the same image.
+//! order, so the same folder always gives the same image. Chapter 11:
+//! hard links stay hard links: names that are one file on your
+//! computer are one inode on the disk, with that many links.
 
 use fs::{BLOCK, DIR, DIRENT_SIZE, FILE, Inode, ROOT, Superblock};
+use std::collections::HashMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::{env, process};
 
@@ -18,6 +22,9 @@ struct Disk {
     bytes: Vec<u8>,
     sb: Superblock,
     next_inode: u32,
+    // Chapter 11: the file on your computer (device, inode) -> its
+    // inode on the disk, and how many names it has there so far.
+    seen: HashMap<(u64, u64), (u32, u16)>,
 }
 
 impl Disk {
@@ -27,6 +34,7 @@ impl Disk {
             bytes: vec![0; blocks as usize * BLOCK],
             sb,
             next_inode: ROOT,
+            seen: HashMap::new(),
         };
         sb.write(disk.block(0));
         // The superblock, the bitmap and the inodes are in use.
@@ -120,8 +128,18 @@ impl Disk {
             let name_s = name.to_string_lossy().into_owned();
             let path = dir.join(&name);
             let on_disk = format!("{}/{name_s}", shown.trim_end_matches('/'));
+            let meta = std::fs::metadata(&path).unwrap();
+            let key = (meta.dev(), meta.ino());
             let inode = if path.is_dir() {
                 self.add_dir(&path, &on_disk)
+            } else if let Some((n, links)) = self.seen.get_mut(&key) {
+                // A second name for a file we already copied.
+                *links += 1;
+                let n = *n;
+                if *links <= 3 {
+                    println!("{on_disk:<16} inode {n:>3}  a hard link");
+                }
+                n
             } else {
                 let data = std::fs::read(&path).unwrap();
                 let n = self.alloc_inode();
@@ -132,6 +150,9 @@ impl Disk {
                     data.len(),
                     if blocks == 1 { "" } else { "s" }
                 );
+                if meta.nlink() > 1 {
+                    self.seen.insert(key, (n, 1));
+                }
                 n
             };
             let mut e = [0u8; DIRENT_SIZE];
@@ -142,6 +163,20 @@ impl Disk {
         // The directory's contents: its entries, as a file.
         self.fill(me, DIR, &entries);
         me
+    }
+
+    /// Write each hard-linked file's count of names into its inode.
+    fn set_links(&mut self) {
+        let all: Vec<(u32, u16)> = self.seen.values().copied().collect();
+        for (n, links) in all {
+            let (block, at) = self.sb.inode_at(n);
+            let mut inode = Inode::read(&self.block(block)[at..]);
+            inode.links = links;
+            self.put_inode(n, &inode);
+            if links > 3 {
+                println!("(and {} more hard links to inode {n})", links - 3);
+            }
+        }
     }
 }
 
@@ -177,6 +212,7 @@ fn main() {
     );
     let root = disk.add_dir(Path::new(&args[2]), "/");
     assert_eq!(root, ROOT);
+    disk.set_links();
     let bitmap = disk.sb.bitmap;
     let used = (0..blocks as usize)
         .filter(|&n| fs::is_used(disk.block(bitmap), n))

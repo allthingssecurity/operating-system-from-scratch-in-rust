@@ -59,6 +59,9 @@ const TESTS: &[(&str, fn())] = &[
         "mac_address_prints_with_colons",
         mac_address_prints_with_colons,
     ),
+    // Chapter 11.
+    ("paths_are_made_absolute", paths_are_made_absolute),
+    ("auxv_follows_the_environment", auxv_follows_the_environment),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -293,7 +296,7 @@ fn program(name: &str) -> (&'static str, &'static [u8]) {
 fn loader_maps_each_segment() {
     let free = frame::free_count();
     let (name, bytes) = program("init");
-    let loaded = exec::load(name, bytes, &[]).unwrap();
+    let loaded = exec::load(name, bytes, &[], &[]).unwrap();
     let flags =
         |va| paging::walk(loaded.root, va, false).unwrap() & (R | W | X | U);
     assert_eq!(loaded.entry, 0x4000_0000);
@@ -308,15 +311,15 @@ fn loader_refuses_a_bad_file() {
     let mut bad = Vec::from(bytes);
     bad[0x12] = 62; // machine 62: x86-64
     let free = frame::free_count(); // (after the Vec: the heap grows)
-    assert!(exec::load("bad", &bad, &[]).is_err());
-    assert!(exec::load("cut", &bytes[..100], &[]).is_err());
+    assert!(exec::load("bad", &bad, &[], &[]).is_err());
+    assert!(exec::load("cut", &bytes[..100], &[], &[]).is_err());
     assert_eq!(frame::free_count(), free);
 }
 
 fn argv_is_on_the_new_stack() {
     let (name, bytes) = program("args");
     let args = [Vec::from(b"args"), Vec::from(b"hi")];
-    let loaded = exec::load(name, bytes, &args).unwrap();
+    let loaded = exec::load(name, bytes, &args, &[]).unwrap();
     let word = |va| space::read_word(loaded.root, va).unwrap();
     assert_eq!(loaded.sp % 16, 0);
     assert_eq!(word(loaded.sp), 2); // argc
@@ -419,4 +422,38 @@ fn checksum_of_a_known_packet() {
 fn mac_address_prints_with_colons() {
     let mac = crate::net_card::Mac([0x52, 0x54, 0, 0x12, 0x34, 0x56]);
     assert_eq!(format!("{mac}"), "52:54:00:12:34:56");
+}
+
+fn paths_are_made_absolute() {
+    use crate::process::normalize;
+    assert_eq!(normalize(b"/etc", b"motd"), b"/etc/motd");
+    assert_eq!(normalize(b"/etc", b"../bin/./ls"), b"/bin/ls");
+    assert_eq!(normalize(b"/", b"/usr//bin/"), b"/usr/bin");
+    assert_eq!(normalize(b"/", b".."), b"/");
+}
+
+/// The Linux stack: argc, argv and 0, envp and 0, then (key, value)
+/// pairs: here AT_PHENT is 56 and AT_PAGESZ 4096, and the last pair
+/// is (AT_NULL, 0).
+fn auxv_follows_the_environment() {
+    let (name, bytes) = program("args");
+    let args = [Vec::from(b"args")];
+    let env = [Vec::from(b"PATH=/usr/bin")];
+    let loaded = exec::load(name, bytes, &args, &env).unwrap();
+    let word = |i: usize| space::read_word(loaded.root, loaded.sp + 8 * i);
+    let word = |i| word(i).unwrap();
+    assert_eq!((word(0), word(2)), (1, 0)); // argc; the end of argv
+    let path = space::read_str(loaded.root, word(3), 32).unwrap();
+    assert_eq!(path, b"PATH=/usr/bin");
+    assert_eq!(word(4), 0); // the end of envp
+    let mut pairs = Vec::new();
+    for i in (5..).step_by(2) {
+        pairs.push((word(i), word(i + 1)));
+        if word(i) == 0 {
+            break;
+        }
+    }
+    assert!(pairs.contains(&(4, 56)) && pairs.contains(&(6, 4096)));
+    assert_eq!(pairs.last(), Some(&(0, 0)));
+    space::free(loaded.root);
 }

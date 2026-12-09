@@ -11,12 +11,17 @@ use crate::{csr, files, paging, println, sched, space, trace};
 use alloc::{string::String, sync::Arc, vec::Vec};
 
 /// One process's record.
-struct Process {
+pub struct Process {
     pid: usize,
     parent: usize, // 0 for the first: the kernel started it
     task: usize,   // its task in the scheduler
     exit_code: Option<i32>, // Some once it has ended
-    files: fd::Table, // chapter 9: its descriptors, 0 to 15
+    pub files: fd::Table, // chapter 9: its descriptors, 0 to 15
+    // Chapter 11: what a Linux program expects of its process.
+    pub cloexec: u32,     // bit n: close descriptor n at exec
+    pub brk: usize,       // the end of its brk memory
+    pub brk_start: usize, // where that memory starts: after the program
+    pub cwd: Vec<u8>,     // its current directory, "/" at first
 }
 
 struct Table {
@@ -39,6 +44,10 @@ impl Table {
             task,
             exit_code: None,
             files: Default::default(),
+            cloexec: 0,
+            brk: 0,
+            brk_start: 0,
+            cwd: Vec::from(b"/"),
         });
         pid
     }
@@ -102,7 +111,7 @@ pub fn start_first(path: &str, args: &[&str]) -> usize {
         Err(e) => panic!("{path}: {e:?}"),
     };
     let name = intern(path.as_bytes());
-    let loaded = match exec::load(name, &bytes, &args) {
+    let loaded = match exec::load(name, &bytes, &args, &[]) {
         Ok(loaded) => loaded,
         Err(e) => panic!("{name}: {e}"),
     };
@@ -118,7 +127,9 @@ pub fn start_first(path: &str, args: &[&str]) -> usize {
     let mut t = TABLE.lock();
     let pid = t.add(0, task);
     // Chapter 9: descriptors 0, 1 and 2 are the console (fd.rs).
-    t.get(pid).unwrap().files = fd::console_table();
+    let p = t.get(pid).unwrap();
+    p.files = fd::console_table();
+    (p.brk_start, p.brk) = (loaded.end, loaded.end); // chapter 11
     drop(t);
     trap::restore_interrupts(were_on);
     task
@@ -140,9 +151,16 @@ pub fn wait_first(task: usize) -> i32 {
 /// clone(flags, stack, ...): only Linux's fork, flags 17 ("tell the
 /// parent when this child ends") and no new stack. The child gets a
 /// copy of every page and of the parent's registers, except a0: fork
-/// returns 0 in the child.
+/// returns 0 in the child. Chapter 11: also flags 0x4111, the way
+/// musl starts a program for busybox's sh (posix_spawn): the child is
+/// to share the parent's memory, run on `stack` and exec at once,
+/// while the parent waits. dunlin gives it a copy instead (with sp =
+/// `stack`) and lets the parent run on; the child's exec, or the error
+/// it writes into a pipe, is all the parent looks for.
 pub fn fork(frame: &TrapFrame, flags: usize, stack: usize) -> isize {
-    if flags != 17 || stack != 0 {
+    const SPAWN: usize = 0x4111; // CLONE_VM | CLONE_VFORK | 17
+    let ok = (flags == 17 && stack == 0) || flags == SPAWN;
+    if !ok {
         return EINVAL;
     }
     let me = current().expect("fork: not a process");
@@ -154,14 +172,22 @@ pub fn fork(frame: &TrapFrame, flags: usize, stack: usize) -> isize {
         sstatus: frame.sstatus,
     };
     child.regs[10] = 0; // a0: fork's answer in the child
+    if stack != 0 {
+        child.regs[2] = stack; // sp: the stack the parent made for it
+    }
     let were_on = trap::interrupts_off();
     let task = sched::spawn_frame(name, child_root, child);
     let mut t = TABLE.lock();
     let pid = t.add(me, task);
     // The child starts with a copy of the descriptor table: the same
     // open files (chapter 9: Arc clones, so the offsets are shared).
-    let files = t.get(me).unwrap().files.clone();
-    t.get(pid).unwrap().files = files;
+    // Chapter 11: and its parent's brk, directory and exec flags.
+    let p = t.get(me).unwrap();
+    let (files, cloexec) = (p.files.clone(), p.cloexec);
+    let (brk_start, brk, cwd) = (p.brk_start, p.brk, p.cwd.clone());
+    let c = t.get(pid).unwrap();
+    (c.files, c.cloexec, c.cwd) = (files, cloexec, cwd);
+    (c.brk_start, c.brk) = (brk_start, brk);
     drop(t);
     trap::restore_interrupts(were_on);
     if trace::on("proc") {
@@ -172,38 +198,57 @@ pub fn fork(frame: &TrapFrame, flags: usize, stack: usize) -> isize {
     pid as isize
 }
 
+/// The strings of a null-ended array of pointers in the program's
+/// memory (execve's argv and, chapter 11, envp), at most 512.
+fn strings(root: usize, list: usize) -> Result<Vec<Vec<u8>>, isize> {
+    let mut all = Vec::new();
+    if list == 0 {
+        return Ok(all); // no list at all: Linux takes it as empty
+    }
+    loop {
+        if all.len() == 512 {
+            return Err(E2BIG);
+        }
+        let Ok(at) = space::read_word(root, list + 8 * all.len()) else {
+            return Err(EFAULT);
+        };
+        if at == 0 {
+            return Ok(all); // the list ends with a null pointer
+        }
+        match space::read_str(root, at, 4096) {
+            Ok(s) => all.push(s),
+            Err(()) => return Err(EFAULT),
+        }
+    }
+}
+
 /// execve(path, argv, envp): replace this process's program with the
-/// file `path`, started with `argv`. The old program is dropped only
-/// once the new one has loaded, so a failed exec returns to it.
-pub fn exec(frame: &mut TrapFrame, path: usize, argv: usize) -> isize {
+/// file `path`, started with `argv` and (chapter 11) the environment
+/// `envp`. The old program is dropped only once the new one has
+/// loaded, so a failed exec returns to it.
+pub fn exec(
+    frame: &mut TrapFrame,
+    path: usize,
+    argv: usize,
+    envp: usize,
+) -> isize {
     let me = current().expect("exec: not a process");
     let id = sched::current();
     let (_, old, ..) = sched::task(id);
-    let Ok(path) = space::read_str(old, path, 64) else {
+    let Ok(path) = space::read_str(old, path, 256) else {
         return EFAULT;
     };
-    let mut args = Vec::new();
-    loop {
-        if args.len() == 32 {
-            return E2BIG;
-        }
-        let Ok(at) = space::read_word(old, argv + 8 * args.len()) else {
-            return EFAULT;
-        };
-        if at == 0 {
-            break; // argv ends with a null pointer
-        }
-        match space::read_str(old, at, 256) {
-            Ok(arg) => args.push(arg),
-            Err(()) => return EFAULT,
-        }
-    }
-    // Chapter 8: the file comes from the disk. A path without a '/'
-    // in front starts at / anyway (there is no current directory).
-    let mut path = path;
-    if path.first() != Some(&b'/') {
-        path.insert(0, b'/');
-    }
+    let args = match strings(old, argv) {
+        Ok(args) => args,
+        Err(e) => return e,
+    };
+    let env = match strings(old, envp) {
+        Ok(env) => env,
+        Err(e) => return e,
+    };
+    // Chapter 8: the file comes from the disk. Chapter 11: a path
+    // without a '/' in front starts at the current directory.
+    let path = resolve(&path);
     let bytes = match files::read_all(&path) {
         Ok(bytes) => bytes,
         Err(files::Error::Disk) => return EIO,
@@ -211,7 +256,7 @@ pub fn exec(frame: &mut TrapFrame, path: usize, argv: usize) -> isize {
         Err(_) => return ENOENT,
     };
     let name = intern(&path);
-    let loaded = match exec::load(name, &bytes, &args) {
+    let loaded = match exec::load(name, &bytes, &args, &env) {
         Ok(loaded) => loaded,
         Err(exec::Error::ArgsTooLong) => return E2BIG,
         Err(e) => {
@@ -229,6 +274,22 @@ pub fn exec(frame: &mut TrapFrame, path: usize, argv: usize) -> isize {
         sstatus: frame.sstatus, // still U-mode
     };
     frame.regs[2] = loaded.sp;
+    // Chapter 11: a fresh brk, and the descriptors marked close-on-exec
+    // closed (outside the table's lock: a pipe end may wake a reader).
+    let closed = {
+        let mut t = TABLE.lock_irq();
+        let p = t.get(me).unwrap();
+        (p.brk_start, p.brk) = (loaded.end, loaded.end);
+        let mut closed = Vec::new();
+        for fd in 0..fd::MAX {
+            if p.cloexec & 1 << fd != 0 {
+                closed.push(p.files[fd].take());
+            }
+        }
+        p.cloexec = 0;
+        closed
+    };
+    drop(closed);
     if trace::on("proc") {
         println!(
             "[trace proc] pid {me} exec {name}: {freed} frames of the old \
@@ -284,7 +345,10 @@ pub fn exit(code: i32) -> ! {
 /// wait4(pid, status, ...): wait for a child (any child if pid is -1)
 /// to end, clear it away, and return its id. Its exit code goes into
 /// `*status`, the way Linux puts it there: in bits 8 to 15.
-pub fn wait(pid: isize, status: usize) -> isize {
+///
+/// Chapter 11: with `nohang` (Linux's WNOHANG), a parent whose children
+/// are all still running gets 0 at once instead of sleeping.
+pub fn wait(pid: isize, status: usize, nohang: bool) -> isize {
     let me = current().expect("wait: not a process");
     let mine =
         |p: &Process| p.parent == me && (pid == -1 || p.pid as isize == pid);
@@ -307,6 +371,10 @@ pub fn wait(pid: isize, status: usize) -> isize {
             break child;
         }
         drop(t);
+        if nohang {
+            trap::restore_interrupts(were_on);
+            return 0; // children, none ended yet
+        }
         sched::block(); // until a child's exit wakes us
         trap::restore_interrupts(were_on);
     };
@@ -371,4 +439,50 @@ pub fn list() {
         }
         println!("pid {} {name:<9} {state:<8}{fds}", p.pid);
     }
+}
+
+/// Chapter 11: run `f` on this process's record, with the table's lock
+/// held (and interrupts off): for its brk, directory and exec flags.
+pub fn with<T>(f: impl FnOnce(&mut Process) -> T) -> T {
+    let me = current().expect("not a process");
+    let mut t = TABLE.lock_irq();
+    f(t.get(me).unwrap())
+}
+
+/// Chapter 11: a path as the filesystem wants it: absolute, with no
+/// "." or ".." left in it. A path without a '/' in front starts at the
+/// current directory. ("..": the directory above, worked out from the
+/// text alone, which is right because dunlinfs has no symbolic links.)
+pub fn resolve(path: &[u8]) -> Vec<u8> {
+    if path.first() == Some(&b'/') {
+        normalize(b"/", path)
+    } else {
+        normalize(&with(|p| p.cwd.clone()), path)
+    }
+}
+
+/// `path` seen from directory `cwd`, as one absolute path.
+pub fn normalize(cwd: &[u8], path: &[u8]) -> Vec<u8> {
+    let mut full = Vec::from(cwd);
+    full.push(b'/');
+    full.extend_from_slice(path);
+    let mut names: Vec<&[u8]> = Vec::new();
+    for name in full.split(|&c| c == b'/') {
+        match name {
+            b"" | b"." => {}
+            b".." => {
+                names.pop();
+            }
+            _ => names.push(name),
+        }
+    }
+    let mut out = Vec::new();
+    for name in names {
+        out.push(b'/');
+        out.extend_from_slice(name);
+    }
+    if out.is_empty() {
+        out.push(b'/');
+    }
+    out
 }

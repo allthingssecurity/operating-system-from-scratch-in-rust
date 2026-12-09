@@ -1,0 +1,70 @@
+# Linux verification, tags ch01 to ch09, 2026-12-08
+# Machine: the Linux box (code/lab/linux-box.sh), Lima 2.2.0 VM on the author's Mac: Ubuntu 24.04.4 LTS arm64
+# (aarch64), 2 CPUs, 4 GiB, 10 GiB disk. QEMU 8.2.2 from apt (qemu-system-misc 1:8.2.2+ds-0ubuntu1.20, OpenSBI v1.3),
+# gdb-multiarch 15.1 (Ubuntu 15.1-1ubuntu1~24.04.1), rustc 1.100.1 (20ddd0171 2026-11-25), cargo 1.100.1, via rustup.
+# Method: `git archive <tag> code/` copied onto the VM's own disk (linux-box.sh run, no mount), then
+# code/chNN-*/run.sh (which runs chapter 2's test.sh from ch02 on), niced, COST_RUNS=1 (one cost boot per build instead
+# of five: timings are not compared). Output compared with results/raw/chNN-run-mac.txt; timings ignored.
+# Same QEMU, OpenSBI and Rust for every tag.
+
+## Result per tag
+
+ch01  PASS     run.sh OK: `hello`, QEMU exits by itself (status 0).
+ch02  PASS     both runs and test.sh match exactly: selftest 5 passed, 0 failed; demo-bug panic line and exit 1 the same.
+ch03  DIFFERS  every console line, tick count and selftest (7 passed) matches except code addresses:
+               stvec 0x802003e4 (Mac 0x80200df0); sepc 0x80201044 / 0x80200a30 (Mac 0x80200910 / 0x80201206). [A]
+ch04  DIFFERS  boot, frames (19 dunlin, 32235 free), page tables, heap lines and selftest (15 passed) match except:
+               kmain 0x80201a88, "vpn 2 1 1, offset 0xa88" (Mac 0x80205c40, "vpn 2 1 5, offset 0xc40") [A];
+               device tree 5398 bytes (Mac 6084) [B];
+               demo-write-code: kmain at 0x80205f92 in that build, and dunlin panics before the store:
+               "panic at kernel/src/main.rs:106:39 / unsafe precondition(s) violated: ptr::read_volatile requires
+               that the pointer argument is aligned". So "demo: the store went through" and the paging-on
+               "exception: store page fault (scause 15)" never print; run.sh says FAILED. [C]
+ch05  PASS*    every deterministic line matches (A/B alternation, hog hang, race with lock 2000000, deadlock,
+               primes 25997, selftest 19 passed) except kmain's walk (0x802042bc, Mac 0x802051f0) [A] and the
+               device-tree size [B]. First run FAILED only because of [D]; OK after the run.sh fix.
+ch06  PASS*    matches except the kernel-bug sepc 0x80201e9e (Mac 0x80207c88) [A]; selftest 22 passed.
+ch07  DIFFERS  host tests 3 passed; init/args/tree runs, frame counts (19 fewer = 19 heap pages) and selftest
+               (25 passed) match. User ELF sizes differ: init 15872 bytes (Mac 15880), args 16376 (16392),
+               tree 20632 (20648); init's header bytes at 0x28: 803c (Mac 883c); init's r-- LOAD 0x0b4b bytes
+               (Mac 0x0b43). [A] First run FAILED only because of [D]; OK after the run.sh fix.
+ch08  DIFFERS  host tests 7 passed; disk-demo sector lines, mkfs layout, both init boots, the fs,sys trace and
+               selftest (27 passed) match except user file sizes in mkfs and `ls` (args 16368, Mac 16376;
+               cat 20792/20800; cost 20872/20880; init 20400/20408; ls 26352/26344; nothing 15584/15592;
+               tree 20632/20640; block counts the same) [A]. -global virtio-mmio.force-legacy=false works on
+               QEMU 8.2.2 (virtio version 2 found).
+ch09  DIFFERS  line editor, session, pipelines (`6 18 119`, `1 1 3`), sys and pipe traces, the leak and Ctrl-P
+               process list, selftest 31 passed: all match. User file sizes in `ls` differ by 8 to 24 bytes
+               (e.g. args 16376, Mac 16392; dsh 31904, Mac 31928) [A]. First run FAILED (every session stopped by
+               the watchdog) because of [D] in session.sh; OK after the fix.
+
+## Causes
+
+[A] Code layout depends on the build host. The kernel crate (and from ch07 the user crate) has a build script, which
+    is compiled for the host; `cargo build -v` at ch08 gives the kernel -C metadata=4e592f12f1630360 on Linux and
+    0fa7f5eae984d754 on the Mac (elf and fs, no build script: the same hash on both). The hash goes into symbol names,
+    so a debug build orders its functions differently: other addresses for kmain, trap_entry and sepc, and user
+    programs a few bytes longer or shorter. The Mac gives its own addresses at any path (ch04 built in another folder:
+    kmain 0x80205c40, trap_entry 0x802004c4, as in ch04-run-mac.txt). Not a QEMU difference.
+[B] QEMU 8.2.2 builds a smaller device tree for the same board: 5398 bytes, 6084 on QEMU 10.1.3.
+[C] dunlin bug at tag ch04 (kernel/src/main.rs, write_to_code): `kmain as *const () as *mut u32` assumes kmain is
+    4-byte aligned; with compressed (RVC) instructions a function may start on 2 bytes, and the debug build's
+    alignment check panics. It passed on the Mac by luck of layout [A]. Fixed: the demo rounds kmain down to 4 bytes (tag ch04 moved to
+    7247261, main e9a964a); re-run at tag ch04 on this VM: run.sh prints ch04: OK.
+[D] Ubuntu's OpenSBI v1.3 banner contains a NUL byte (in the logo), so GNU grep treats the QEMU log as binary and
+    prints "binary file matches" instead of the lines. Fixed on main with `grep -a`: code/ch05-tasks/run.sh:60,
+    code/ch07-processes/run.sh:62, code/ch09-shell/run.sh:41 and :75, code/ch09-shell/session.sh:48 (prompt count).
+    The tags still hold the old scripts.
+
+## Firmware banner (allowed to differ)
+
+OpenSBI v1.3 (Mac: v1.5.1): Runtime SBI Version 1.0 (Mac 2.0), Firmware Size 322 KB (327 KB), Firmware RW Size 66 KB,
+Reboot/Shutdown Device sifive_test (syscon-reboot/syscon-poweroff). Same: Platform Name, Firmware Base 0x80000000,
+Domain0 Next Address 0x80200000, Next Arg1 0x87e00000, Next Mode S-mode, ISA rv64imafdch with time,sstc,
+MIDELEG 0x1666, MEDELEG 0xf0b509.
+
+## Lab script fixes
+
+code/lab/linux-box.sh: `limactl create --containerd=none` (the template installs containerd by default; unused).
+code/lab/env.sh: QEMU_VERSION_LINUX=8.2.2, GDB_VERSION_LINUX=15.1.
+create + setup ran first time otherwise (apt qemu-system-misc gdb-multiarch, rustup 1.100.1 with the RISC-V target).

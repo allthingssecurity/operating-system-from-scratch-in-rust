@@ -121,3 +121,18 @@ pub fn flush(va: usize) {
     // SAFETY: sfence.vma only drops saved translations.
     unsafe { core::arch::asm!("sfence.vma {}, zero", in(reg) va) };
 }
+
+/// Chapter 11: the leaf entry for `va`, to clear it (munmap), or None
+/// if no leaf is there.
+pub fn leaf(root: usize, va: usize) -> Option<&'static mut usize> {
+    let mut t = table(root);
+    for level in [2, 1] {
+        let pte = t[vpn(va, level)];
+        if pte & V == 0 || pte & (R | W | X) != 0 {
+            return None; // nothing there, or a bigger page than ours
+        }
+        t = table(pte_address(pte));
+    }
+    let leaf = &mut t[vpn(va, 0)];
+    (*leaf & V != 0).then_some(leaf)
+}

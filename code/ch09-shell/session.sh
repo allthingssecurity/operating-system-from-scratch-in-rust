@@ -45,7 +45,7 @@ exec 3>"$fifo" # our end of QEMU's input; opening it waits for QEMU
 (sleep "$QEMU_TIMEOUT" && kill "$qemu" && touch "$log.timeout") \
     >/dev/null 2>&1 &
 watchdog=$!
-prompts() { tr -d '\r' <"$log" 2>/dev/null | grep -o 'dunlin\$ ' | wc -l; }
+prompts() { tr -d '\r' <"$log" 2>/dev/null | grep -ao 'dunlin\$ ' | wc -l; }
 n=0
 for line in "$@"; do
     case $line in

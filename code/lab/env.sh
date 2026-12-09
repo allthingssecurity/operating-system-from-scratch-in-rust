@@ -21,8 +21,8 @@ LIMA_VERSION=${LIMA_VERSION:-2.2.0}
 # The Linux box takes QEMU and gdb from Ubuntu 24.04's apt (qemu-system-misc,
 # gdb-multiarch); linux-box.sh create prints the versions it got, and the first
 # verifier records them here.
-QEMU_VERSION_LINUX=${QEMU_VERSION_LINUX:-TODO}   # TODO: recorded at the first linux-box.sh create
-GDB_VERSION_LINUX=${GDB_VERSION_LINUX:-TODO}     # TODO: recorded at the first linux-box.sh create
+QEMU_VERSION_LINUX=${QEMU_VERSION_LINUX:-8.2.2}  # Ubuntu 24.04 apt (1:8.2.2+ds-0ubuntu1.20), OpenSBI v1.3; 2026-12-08
+GDB_VERSION_LINUX=${GDB_VERSION_LINUX:-15.1}    # gdb-multiarch, Ubuntu 15.1-1ubuntu1~24.04.1
 
 # --- Chapter 10: the one library dunlin uses, pinned with = in
 # code/dunlin/kernel/Cargo.toml (cargo fetches it from crates.io) ---

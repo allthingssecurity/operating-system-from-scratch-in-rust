@@ -5,7 +5,7 @@
 use crate::frame::{self, FRAME};
 use crate::paging::{self, R, U, V, W, X};
 use crate::trap::{self, SPP, TrapFrame};
-use crate::{csr, println, sched};
+use crate::{csr, println, process, sched};
 
 /// Where a program's pages go: its code at 0x4000_0000, its stack
 /// below 0x4010_0000. Both are in the root table's entry 1, the 1 GiB
@@ -101,6 +101,26 @@ pub fn enter() {
     }
 }
 
+/// Chapter 7: a process's first instructions, in S-mode. Its trap
+/// frame is already at the top of its stack (sched::spawn_frame):
+/// return to U-mode with it.
+pub fn resume() {
+    let (_, _, _, stack_top) = sched::task(sched::current());
+    trap::interrupts_off(); // until sret: nothing may touch sepc now
+    let at = stack_top - size_of::<TrapFrame>();
+    // SAFETY: `at` holds the frame spawn_frame wrote; trap_return loads
+    // it, sets sscratch to stack_top and runs sret.
+    unsafe {
+        core::arch::asm!(
+            "mv sp, {at}",
+            "j {back}",
+            at = in(reg) at,
+            back = sym trap::trap_return,
+            options(noreturn)
+        );
+    }
+}
+
 /// A program broke a rule: say so and end its task. The kernel and the
 /// other tasks go on.
 pub fn kill(what: &str, code: usize, sepc: usize, stval: usize) -> ! {
@@ -108,12 +128,15 @@ pub fn kill(what: &str, code: usize, sepc: usize, stval: usize) -> ! {
     let (name, ..) = sched::task(id);
     println!("user: task {id} ({name}) killed: {what} (scause {code})");
     println!("  sepc  = {sepc:#x}  stval = {stval:#x}");
+    if process::current().is_some() {
+        process::exit(-1); // chapter 7: its parent learns of it in wait
+    }
     sched::exit()
 }
 
 /// The frame behind the program's page at `va`, if the page is there,
 /// marked U, and allows `need` (R or W).
-fn user_frame(root: usize, va: usize, need: usize) -> Option<usize> {
+pub fn user_frame(root: usize, va: usize, need: usize) -> Option<usize> {
     let pte = paging::walk(root, va, false)?;
     let want = V | U | need;
     (pte & want == want).then(|| paging::pte_address(pte))

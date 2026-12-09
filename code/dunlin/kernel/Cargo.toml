@@ -1,6 +1,6 @@
 [package]
 name = "dunlin"
-version = "0.6.0"
+version = "0.7.0"
 edition.workspace = true
 license.workspace = true
 
@@ -8,6 +8,9 @@ license.workspace = true
 name = "dunlin"
 test = false   # no test harness on a bare machine
 bench = false
+
+[dependencies]
+elf = { path = "../elf" }   # chapter 7: reading program files
 
 # `cargo run --features NAME` switches these on (all off by default).
 [features]
@@ -33,3 +36,5 @@ demo-irq-off = []           # chapter 6: a kernel task, interrupts off
 demo-protect = []           # chapter 6: three rule-breaking programs
 demo-bad-pointer = []       # chapter 6: bad pointers handed to write
 syscall-cost = []           # chapter 6: time a million system calls
+hello-user = []             # chapter 6's cargo run: two programs
+fork-cost = []              # chapter 7: time fork+exec+exit+wait

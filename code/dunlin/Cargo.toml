@@ -3,7 +3,8 @@
 # (WRITERS.md, "dunlin: the design every chapter builds on").
 [workspace]
 resolver = "3"
-members = ["kernel"]
+members = ["kernel", "elf", "user"]
+default-members = ["kernel"]
 
 [workspace.package]
 edition = "2024"
@@ -16,3 +17,13 @@ panic = "abort"
 [profile.release]
 panic = "abort"
 debug = true    # keep line numbers for gdb and panic locations
+
+# User programs go inside the kernel image (chapter 7): keep them small.
+# Their symbols and debug info stay out; panic messages stay in.
+[profile.dev.package.user]
+debug = false
+strip = true
+
+[profile.release.package.user]
+debug = false
+strip = true

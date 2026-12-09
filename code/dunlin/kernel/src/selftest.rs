@@ -5,7 +5,10 @@ use crate::frame::{self, FRAME};
 use crate::lock::SpinLock;
 use crate::paging::{self, R, U, W, X};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
-use crate::{finisher, heap, print, println, sched, timer, trap, user};
+use crate::{
+    exec, files, finisher, heap, print, println, sched, space, timer, trap,
+    user,
+};
 use alloc::{boxed::Box, format, vec::Vec};
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -36,6 +39,9 @@ const TESTS: &[(&str, fn())] = &[
     ("kernel_pages_have_no_u_bit", kernel_pages_have_no_u_bit),
     ("user_table_shares_the_kernel", user_table_shares_the_kernel),
     ("bad_pointers_are_refused", bad_pointers_are_refused),
+    ("loader_maps_each_segment", loader_maps_each_segment),
+    ("loader_refuses_a_bad_file", loader_refuses_a_bad_file),
+    ("argv_is_on_the_new_stack", argv_is_on_the_new_stack),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -251,4 +257,40 @@ fn bad_pointers_are_refused() {
     assert!(user::read(0x8020_0000, 16, ignore).is_err());
     assert!(user::read(0, 1, ignore).is_err());
     assert!(user::read(usize::MAX - 8, 16, ignore).is_err()); // wraps
+}
+
+fn loader_maps_each_segment() {
+    let free = frame::free_count();
+    let (name, bytes) = files::find(b"init").unwrap();
+    let loaded = exec::load(name, bytes, &[]).unwrap();
+    let flags =
+        |va| paging::walk(loaded.root, va, false).unwrap() & (R | W | X | U);
+    assert_eq!(loaded.entry, 0x4000_0000);
+    assert_eq!(flags(0x4000_0000), R | X | U); // code
+    assert_eq!(flags(exec::STACK_TOP - 1), R | W | U); // stack
+    space::free(loaded.root);
+    assert_eq!(frame::free_count(), free); // every frame came back
+}
+
+fn loader_refuses_a_bad_file() {
+    let (_, bytes) = files::find(b"init").unwrap();
+    let mut bad = Vec::from(bytes);
+    bad[0x12] = 62; // machine 62: x86-64
+    let free = frame::free_count(); // (after the Vec: the heap grows)
+    assert!(exec::load("bad", &bad, &[]).is_err());
+    assert!(exec::load("cut", &bytes[..100], &[]).is_err());
+    assert_eq!(frame::free_count(), free);
+}
+
+fn argv_is_on_the_new_stack() {
+    let (name, bytes) = files::find(b"args").unwrap();
+    let args = [Vec::from(b"args"), Vec::from(b"hi")];
+    let loaded = exec::load(name, bytes, &args).unwrap();
+    let word = |va| space::read_word(loaded.root, va).unwrap();
+    assert_eq!(loaded.sp % 16, 0);
+    assert_eq!(word(loaded.sp), 2); // argc
+    let hi = space::read_str(loaded.root, word(loaded.sp + 16), 8);
+    assert_eq!(hi.unwrap(), b"hi"); // argv[1]
+    assert_eq!(word(loaded.sp + 24), 0); // the end of argv
+    space::free(loaded.root);
 }

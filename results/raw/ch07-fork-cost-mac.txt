@@ -1,0 +1,41 @@
+# ch07: fork-cost, five boots of each build (from results/raw/ch07-run-mac.txt), 1000 rounds per line.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount). One time count = 100 ns; per-round us = counts / 1000 rounds / 10.
+== cargo run --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 4010480 time counts, 4010 each
+cost: fork+exec+exit+wait: 1000 rounds, 11396240 time counts, 11396 each
+== cargo run --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 4059900 time counts, 4059 each
+cost: fork+exec+exit+wait: 1000 rounds, 11486480 time counts, 11486 each
+== cargo run --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 3966770 time counts, 3966 each
+cost: fork+exec+exit+wait: 1000 rounds, 11128270 time counts, 11128 each
+== cargo run --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 4080760 time counts, 4080 each
+cost: fork+exec+exit+wait: 1000 rounds, 11365460 time counts, 11365 each
+== cargo run --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 4083640 time counts, 4083 each
+cost: fork+exec+exit+wait: 1000 rounds, 11535970 time counts, 11535 each
+== cargo run --release --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 800460 time counts, 800 each
+cost: fork+exec+exit+wait: 1000 rounds, 2066150 time counts, 2066 each
+== cargo run --release --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 802330 time counts, 802 each
+cost: fork+exec+exit+wait: 1000 rounds, 2089630 time counts, 2089 each
+== cargo run --release --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 803170 time counts, 803 each
+cost: fork+exec+exit+wait: 1000 rounds, 2058830 time counts, 2058 each
+== cargo run --release --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 798980 time counts, 798 each
+cost: fork+exec+exit+wait: 1000 rounds, 2089330 time counts, 2089 each
+== cargo run --release --features fork-cost
+cost: fork+exit+wait: 1000 rounds, 808760 time counts, 808 each
+cost: fork+exec+exit+wait: 1000 rounds, 2078280 time counts, 2078 each
+
+# Per round, median (min to max) of the five boots:
+# debug   fork+exit+wait         406.0 us (396.7 to 408.4)
+# debug   fork+exec+exit+wait   1139.6 us (1112.8 to 1153.6)
+# debug   exec adds, per boot    738.6 us (716.1 to 745.2)
+# release fork+exit+wait          80.2 us (79.9 to 80.9)
+# release fork+exec+exit+wait    207.8 us (205.9 to 209.0)
+# release exec adds, per boot    127.0 us (125.6 to 129.0)

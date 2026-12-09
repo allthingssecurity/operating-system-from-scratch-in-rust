@@ -1,0 +1,37 @@
+[package]
+name = "user"
+version = "0.7.0"
+edition.workspace = true
+license.workspace = true
+
+# The user library (src/lib.rs) and dunlin's user programs (src/bin/),
+# each one its own ELF file. The kernel's build.rs builds them and puts
+# the files inside the kernel image (chapter 7).
+[lib]
+test = false
+bench = false
+
+[[bin]]
+name = "init"
+test = false
+bench = false
+
+[[bin]]
+name = "args"
+test = false
+bench = false
+
+[[bin]]
+name = "tree"
+test = false
+bench = false
+
+[[bin]]
+name = "nothing"
+test = false
+bench = false
+
+[[bin]]
+name = "cost"
+test = false
+bench = false

@@ -1,0 +1,223 @@
+# ch07: code/ch07-processes/run.sh (nice 19), every run the chapter quotes, in order.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount: the time CSR follows the Mac's clock). One time count = 100 ns (10 MHz).
+== cargo test -p elf --target aarch64-apple-darwin
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== xxd -l 64 target/user/riscv64gc-unknown-none-elf/debug/init
+00000000: 7f45 4c46 0201 0100 0000 0000 0000 0000  .ELF............
+00000010: 0200 f300 0100 0000 0000 0040 0000 0000  ...........@....
+00000020: 4000 0000 0000 0000 883c 0000 0000 0000  @........<......
+00000030: 0500 0000 4000 3800 0400 4000 0600 0500  ....@.8...@.....
+== DUNLIN_TRACE=exec,proc cargo run
+dunlin 0.7.0
+main: starting init as pid 1; 32125 frames free
+[trace exec] init: 15880 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x1eee bytes -> 0x40000000, 0x1eee bytes
+[trace exec]   LOAD r-- file 0x3000, 0x0b43 bytes -> 0x40002000, 0x0b43 bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+init: I am pid 1
+[trace proc] pid 1 fork: child 2, 7 pages copied
+init: fork gave me child 2
+[trace exec] args: 16392 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x1ee4 bytes -> 0x40000000, 0x1ee4 bytes
+[trace exec]   LOAD r-- file 0x3000, 0x0d43 bytes -> 0x40002000, 0x0d43 bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace proc] pid 2 exec args: 11 frames of the old program freed
+args: pid 2, argc = 4
+args: argv[0] = "args"
+args: argv[1] = "hello"
+args: argv[2] = "from"
+args: argv[3] = "init"
+[trace proc] pid 2 exit(0): 11 frames freed
+[trace proc] pid 1 wait: child 2 ended, code 0
+init: child 2 exited, code 0
+[trace proc] pid 1 fork: child 3, 7 pages copied
+[trace proc] pid 3 exit(42): 11 frames freed
+[trace proc] pid 1 wait: child 3 ended, code 42
+init: child 3 exited, code 42
+[trace proc] pid 1 fork: child 4, 7 pages copied
+child: exec of nosuch failed: -2
+[trace proc] pid 4 exit(1): 11 frames freed
+[trace proc] pid 1 wait: child 4 ended, code 1
+init: child 4 exited, code 1
+[trace proc] pid 1 fork: child 5, 7 pages copied
+[trace exec] tree: 20648 bytes; type 2, machine 243, entry 0x40000000, 4 program headers
+[trace exec]   LOAD r-x file 0x1000, 0x2996 bytes -> 0x40000000, 0x2996 bytes
+[trace exec]   LOAD r-- file 0x4000, 0x0de3 bytes -> 0x40003000, 0x0de3 bytes
+[trace exec]   type 0x6474e551: not LOAD, skipped
+[trace exec]   type 0x70000003: not LOAD, skipped
+[trace proc] pid 5 exec tree: 11 frames of the old program freed
+tree: pid 5, parent 1, level 1
+[trace proc] pid 5 fork: child 6, 8 pages copied
+tree: pid 6, parent 5, level 2
+[trace proc] pid 6 fork: child 7, 8 pages copied
+tree: pid 7, parent 6, level 3
+[trace proc] pid 7 exit(3): 12 frames freed
+[trace proc] pid 6 wait: child 7 ended, code 3
+tree: pid 6 waited for 7: code 3
+[trace proc] pid 6 exit(2): 12 frames freed
+[trace proc] pid 5 wait: child 6 ended, code 2
+tree: pid 5 waited for 6: code 2
+[trace proc] pid 5 exit(1): 12 frames freed
+[trace proc] pid 1 wait: child 5 ended, code 1
+init: child 5 exited, code 1
+init: wait failed: -10
+[trace proc] pid 1 exit(0): 11 frames freed
+main: init exited with code 0
+main: 32106 frames free; 19 fewer, and the heap grew by 19 pages
+[QEMU exit code 0, expected 0]
+== cargo run
+dunlin 0.7.0
+main: starting init as pid 1; 32125 frames free
+init: I am pid 1
+init: fork gave me child 2
+args: pid 2, argc = 4
+args: argv[0] = "args"
+args: argv[1] = "hello"
+args: argv[2] = "from"
+args: argv[3] = "init"
+init: child 2 exited, code 0
+init: child 3 exited, code 42
+child: exec of nosuch failed: -2
+init: child 4 exited, code 1
+tree: pid 5, parent 1, level 1
+tree: pid 6, parent 5, level 2
+tree: pid 7, parent 6, level 3
+tree: pid 6 waited for 7: code 3
+tree: pid 5 waited for 6: code 2
+init: child 5 exited, code 1
+init: wait failed: -10
+main: init exited with code 0
+main: 32106 frames free; 19 fewer, and the heap grew by 19 pages
+[QEMU exit code 0, expected 0]
+== test.sh
+dunlin 0.7.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x8020dcac (trap_entry)
+memory: RAM 0x80000000..0x88000000 (128 MiB), device tree at 0x87e00000 (6084 bytes)
+frames: 32768 in all: 512 firmware, 59 dunlin, 2 device tree, 32195 free
+paging: 70 frames of page tables, root at 0x8023b000
+paging: on, satp = 0x800000000008023b
+paging: walk of 0x80201eb8 (kmain): vpn 2 1 1, offset 0xeb8
+  level 2: table 0x8023b000 [  2] = 0x000000002008f001
+  level 1: table 0x8023c000 [  1] = 0x000000002008f401
+  level 0: table 0x8023d000 [  1] = 0x00000000200804eb
+  -> frame 0x80201000 + offset = 0x80201eb8, may r-x
+heap: Vec of 1000 squares at 0x2000000000, sum 333833500; Box at 0x2000002020 holds "dunlin"
+heap: 12 KiB mapped, 5 frames taken from the free list
+  page 0x2000000000 -> frame 0x80281000
+  page 0x2000001000 -> frame 0x80284000
+  page 0x2000002000 -> frame 0x80285000
+test format_hex ... ok
+test format_padding ... ok
+test full_buffer_is_an_error ... ok
+test uart_is_ready ... ok
+test finisher_codes ... ok
+test breakpoint_trap_returns ... ok
+test time_counts_up ... ok
+test frames_are_distinct_aligned_zeroed ... ok
+test freed_frame_comes_back ... ok
+test code_is_read_and_run_only ... ok
+test address_zero_is_not_mapped ... ok
+test box_and_vec ... ok
+test freed_block_is_reused ... ok
+test string_format ... ok
+test heap_grows_by_frames ... ok
+test yield_runs_another_task ... ok
+test tasks_take_turns_in_order ... ok
+test spin_lock_guards_its_value ... ok
+test interrupts_off_and_back ... ok
+test kernel_pages_have_no_u_bit ... ok
+test user_table_shares_the_kernel ... ok
+test bad_pointers_are_refused ... ok
+test loader_maps_each_segment ... ok
+test loader_refuses_a_bad_file ... ok
+test argv_is_on_the_new_stack ... ok
+selftest: 25 passed, 0 failed
+PASS: QEMU exit code 0
+== cargo run --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32125 frames free
+cost: fork+exit+wait: 1000 rounds, 4010480 time counts, 4010 each
+cost: fork+exec+exit+wait: 1000 rounds, 11396240 time counts, 11396 each
+main: cost exited with code 0
+main: 32115 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32125 frames free
+cost: fork+exit+wait: 1000 rounds, 4059900 time counts, 4059 each
+cost: fork+exec+exit+wait: 1000 rounds, 11486480 time counts, 11486 each
+main: cost exited with code 0
+main: 32115 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32125 frames free
+cost: fork+exit+wait: 1000 rounds, 3966770 time counts, 3966 each
+cost: fork+exec+exit+wait: 1000 rounds, 11128270 time counts, 11128 each
+main: cost exited with code 0
+main: 32115 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32125 frames free
+cost: fork+exit+wait: 1000 rounds, 4080760 time counts, 4080 each
+cost: fork+exec+exit+wait: 1000 rounds, 11365460 time counts, 11365 each
+main: cost exited with code 0
+main: 32115 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32125 frames free
+cost: fork+exit+wait: 1000 rounds, 4083640 time counts, 4083 each
+cost: fork+exec+exit+wait: 1000 rounds, 11535970 time counts, 11535 each
+main: cost exited with code 0
+main: 32115 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --release --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32145 frames free
+cost: fork+exit+wait: 1000 rounds, 800460 time counts, 800 each
+cost: fork+exec+exit+wait: 1000 rounds, 2066150 time counts, 2066 each
+main: cost exited with code 0
+main: 32135 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --release --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32145 frames free
+cost: fork+exit+wait: 1000 rounds, 802330 time counts, 802 each
+cost: fork+exec+exit+wait: 1000 rounds, 2089630 time counts, 2089 each
+main: cost exited with code 0
+main: 32135 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --release --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32145 frames free
+cost: fork+exit+wait: 1000 rounds, 803170 time counts, 803 each
+cost: fork+exec+exit+wait: 1000 rounds, 2058830 time counts, 2058 each
+main: cost exited with code 0
+main: 32135 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --release --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32145 frames free
+cost: fork+exit+wait: 1000 rounds, 798980 time counts, 798 each
+cost: fork+exec+exit+wait: 1000 rounds, 2089330 time counts, 2089 each
+main: cost exited with code 0
+main: 32135 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+== cargo run --release --features fork-cost
+dunlin 0.7.0
+main: starting cost as pid 1; 32145 frames free
+cost: fork+exit+wait: 1000 rounds, 808760 time counts, 808 each
+cost: fork+exec+exit+wait: 1000 rounds, 2078280 time counts, 2078 each
+main: cost exited with code 0
+main: 32135 frames free; 10 fewer, and the heap grew by 10 pages
+[QEMU exit code 0, expected 0]
+ch07: OK

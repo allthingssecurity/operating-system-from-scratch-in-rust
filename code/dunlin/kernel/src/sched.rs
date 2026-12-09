@@ -4,6 +4,7 @@
 
 use crate::lock::SpinLock;
 use crate::task::{Context, State, Task, switch};
+use crate::trap::TrapFrame;
 use crate::{paging, println, timer, trap};
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -54,13 +55,51 @@ pub fn spawn_user(name: &'static str, root: usize, pc: usize) -> usize {
     add(Task::new_user(name, crate::user::enter, start, (root, pc)))
 }
 
+/// Chapter 7: a process's task, which starts by returning to U-mode
+/// with `frame` (a copy of its parent's for fork; a fresh one for the
+/// first process), as if from a trap.
+pub fn spawn_frame(name: &'static str, root: usize, frame: TrapFrame) -> usize {
+    let start = task_start as *const () as usize;
+    let task = Task::new_user(name, crate::user::resume, start, (root, 0));
+    let at = task.stack_top() - size_of::<TrapFrame>();
+    // SAFETY: the top of the new task's own stack, where `resume` looks
+    // for its frame; nobody else uses that stack yet.
+    unsafe { (at as *mut TrapFrame).write(frame) };
+    add(task)
+}
+
 fn add(task: Task) -> usize {
     let task = Box::new(task);
     let mut s = SCHED.lock_irq();
-    s.tasks.push(task);
-    let id = s.tasks.len() - 1;
+    // Chapter 7: processes come and go, so reuse a free slot.
+    let id = match s.tasks.iter().position(|t| t.state == State::Free) {
+        Some(id) => {
+            s.tasks[id] = task;
+            id
+        }
+        None => {
+            s.tasks.push(task);
+            s.tasks.len() - 1
+        }
+    };
     s.queue.push_back(id);
     id
+}
+
+/// exec: task `id` now runs program `name` in the page table `root`.
+pub fn set_program(id: usize, name: &'static str, root: usize) {
+    let mut s = SCHED.lock_irq();
+    s.tasks[id].name = name;
+    s.tasks[id].root = root;
+}
+
+/// A done task's slot becomes free, and its stack goes back to the
+/// heap. Only for a task that is done: its stack is no longer in use.
+pub fn free(id: usize) {
+    let mut s = SCHED.lock_irq();
+    assert!(s.tasks[id].state == State::Done, "freeing a live task");
+    s.tasks[id].state = State::Free;
+    s.tasks[id].free_stack();
 }
 
 impl Scheduler {

@@ -50,6 +50,7 @@ pub enum State {
     Running, // on the CPU now
     Blocked, // waiting for something (a key); not in the run queue
     Done,    // finished; never runs again
+    Free,    // chapter 7: done and cleared away; the slot can be reused
 }
 
 pub struct Task {
@@ -120,6 +121,11 @@ impl Task {
         task.root = root;
         task.user_pc = pc;
         task
+    }
+
+    /// Give the stack back to the heap (the task is done).
+    pub fn free_stack(&mut self) {
+        self._stack = Vec::new();
     }
 
     /// The top of the task's own stack, where a trap from its program

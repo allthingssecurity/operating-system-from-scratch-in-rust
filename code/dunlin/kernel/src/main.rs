@@ -1,8 +1,8 @@
-//! dunlin, chapter 6: user mode and system calls. A user program runs
-//! in U-mode in a page table of its own, where the kernel's pages have
-//! U = 0; it asks the kernel for things with `ecall`, and a program
-//! that breaks a rule is killed while the others go on. (Chapter 5's
-//! tasks, chapter 4's memory and chapter 3's traps are underneath.)
+//! dunlin, chapter 7: processes. A user program is an ELF file that
+//! the loader maps into a new address space; a process is that space,
+//! one task and a record (an id, a parent, an exit code), made and
+//! ended by fork, exec, exit and wait. (Chapter 6's user mode, chapter
+//! 5's tasks, chapter 4's memory and chapter 3's traps are underneath.)
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
@@ -12,6 +12,8 @@ extern crate alloc; // Box, Vec and String, on top of our heap
 mod csr;
 mod demos;
 mod dtb;
+mod exec;
+mod files;
 mod finisher;
 mod frame;
 mod heap;
@@ -22,10 +24,12 @@ mod paging;
 mod panic;
 mod plic;
 mod print;
+mod process;
 mod programs;
 mod sbi;
 mod sched;
 mod selftest;
+mod space;
 mod syscall;
 mod task;
 mod timer;
@@ -35,6 +39,7 @@ mod uart;
 mod user;
 
 use core::arch::global_asm;
+use frame::FRAME;
 use uart::{UART0, Uart};
 
 // Our first instructions. The firmware jumps here (linker.ld puts
@@ -122,10 +127,37 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
         demos::bad_pointer();
     } else if cfg!(feature = "syscall-cost") {
         demos::syscall_cost();
-    } else {
+    } else if cfg!(feature = "hello-user") {
         demos::hello_user();
+    } else {
+        run_init(); // chapter 7: the first process, and the rest from it
     }
     finisher::exit(0)
+}
+
+/// Start the first process from the file `init` (or `cost`, for the
+/// fork-cost feature), wait for it, and end the machine with its exit
+/// code. Before and after: how many frames are free.
+fn run_init() -> ! {
+    let name = if cfg!(feature = "fork-cost") {
+        "cost"
+    } else {
+        "init"
+    };
+    // User mode may read `time` (scounteren bit 1, TM): cost uses it.
+    csr::set!("scounteren", 1 << 1); // SAFETY: a counter, read only
+    let (free, heap) = (frame::free_count(), heap::mapped() / FRAME);
+    println!("main: starting {name} as pid 1; {free} frames free");
+    let task = process::start_first(name, &[name]);
+    let code = process::wait_first(task);
+    let (free2, heap2) = (frame::free_count(), heap::mapped() / FRAME);
+    println!("main: {name} exited with code {code}");
+    println!(
+        "main: {free2} frames free; {} fewer, and the heap grew by {} pages",
+        free - free2,
+        heap2 - heap
+    );
+    finisher::exit(code as u16)
 }
 
 /// Store kmain's first instruction back where it is: a store to our

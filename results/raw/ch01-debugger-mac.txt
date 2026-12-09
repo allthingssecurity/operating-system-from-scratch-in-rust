@@ -1,0 +1,94 @@
+# ch01: the debugger on our first instruction. Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew), rustc 1.100.1, 2026-12-08
+# Terminal 1, in code/dunlin:  cargo run -- -s -S      (QEMU waits for a debugger on port 1234)
+# Terminal 2, in code/dunlin:  lldb target/riscv64gc-unknown-none-elf/debug/dunlin
+# lldb-2103.0.34.407 (Apple, from the Xcode Command Line Tools). Commands typed one by one; the session below was run from a command file, exact output, home paths replaced with ~.
+
+## LLDB
+(lldb) gdb-remote 1234
+Process 1 stopped
+* thread #1, stop reason = signal SIGTRAP
+       frame #0: 0x0000000000001000 
+->  0x1000: auipc  t0, 0x0
+    0x1004: addi   a2, t0, 0x28
+    0x1008: csrr   a0, mhartid
+    0x100c: ld     a1, 0x20(t0)
+Target 0: (dunlin) stopped.
+(lldb) register read pc
+      pc = 0x0000000000001000
+(lldb) breakpoint set --address 0x80200000
+Breakpoint 1: where = dunlin`_start, address = 0x0000000080200000
+(lldb) continue
+Process 1 resuming
+Process 1 stopped
+* thread #1, stop reason = breakpoint 1.1
+       frame #0: 0x0000000080200000 dunlin`_start
+dunlin`_start:
+->  0x80200000 <+0>:  auipc  sp, 0x4
+    0x80200004 <+4>:  addi   sp, sp, 0x380
+    0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0xba(ra)
+Target 0: (dunlin) stopped.
+(lldb) register read pc sp
+      pc = 0x0000000080200000 dunlin`_start  dunlin`_start
+      sp = 0x0000000080047ec0
+(lldb) thread step-inst
+Process 1 stopped
+* thread #1, stop reason = instruction step into
+       frame #0: 0x0000000080200004 dunlin`_start + 4
+dunlin`_start:
+->  0x80200004 <+4>:  addi   sp, sp, 0x380
+    0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0xba(ra)
+
+dunlin`<core::slice::iter::Iter<u8> as core::iter::traits::iterator::Iterator>::next:
+    0x80200010 <+0>:  addi   sp, sp, -0x50
+Target 0: (dunlin) stopped.
+(lldb) register read pc sp
+      pc = 0x0000000080200004 dunlin`_start + 4  dunlin`_start + 4
+      sp = 0x0000000080204000
+(lldb) thread step-inst
+Process 1 stopped
+* thread #1, stop reason = instruction step into
+       frame #0: 0x0000000080200008 dunlin`_start + 8
+dunlin`_start:
+->  0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0xba(ra)
+
+dunlin`<core::slice::iter::Iter<u8> as core::iter::traits::iterator::Iterator>::next:
+    0x80200010 <+0>:  addi   sp, sp, -0x50
+    0x80200012 <+2>:  sd     a0, 0x8(sp)
+Target 0: (dunlin) stopped.
+(lldb) register read pc sp
+      pc = 0x0000000080200008 dunlin`_start + 8  dunlin`_start + 8
+      sp = 0x0000000080204380
+(lldb) memory read --size 1 --format x --count 6 0x80200288
+0x80200288: 0x68 0x65 0x6c 0x6c 0x6f 0x0a
+(lldb) continue
+Process 1 resuming
+Process 1 exited with status = 0 (0x00000000)
+(lldb) quit
+# Terminal 1 after 'continue': the rest of the run, then QEMU exits by itself:
+Boot HART MEDELEG         : 0x0000000000f0b509
+hello
+# (A first session that ended with 'kill' instead printed: 'Process 1 exited with status = 6 (0x00000006) failed to send k packet' in lldb and 'qemu-system-riscv64: QEMU: Terminated via GDBstub' in terminal 1.)
+
+## riscv64-elf-gdb (optional; GNU gdb (GDB) 18.1, Homebrew)
+# Terminal 2:  riscv64-elf-gdb target/riscv64gc-unknown-none-elf/debug/dunlin   then the commands below
+# Commands: target remote :1234 / info registers pc / break *0x80200000 / continue / info registers pc sp / x/4i $pc / stepi / stepi / info registers pc sp / x/6xb 0x80200288 / continue
+0x0000000000001000 in ?? ()
+pc             0x1000	0x1000
+Breakpoint 1 at 0x80200000
+
+Breakpoint 1, 0x0000000080200000 in _start ()
+pc             0x80200000	0x80200000 <_start>
+sp             0x80047ec0	0x80047ec0
+=> 0x80200000 <_start>:	auipc	sp,0x4
+   0x80200004 <_start+4>:	addi	sp,sp,896
+   0x80200008 <_start+8>:	auipc	ra,0x0
+   0x8020000c <_start+12>:	jalr	186(ra)
+0x0000000080200004 in _start ()
+0x0000000080200008 in _start ()
+pc             0x80200008	0x80200008 <_start+8>
+sp             0x80204380	0x80204380
+0x80200288:	0x68	0x65	0x6c	0x6c	0x6f	0x0a
+[Inferior 1 (process 1) exited normally]

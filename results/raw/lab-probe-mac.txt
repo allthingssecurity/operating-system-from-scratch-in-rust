@@ -1,0 +1,440 @@
+# Lab probe on the Mac, 2026-12-08
+# Apple silicon (arm64), macOS 27.2.1 (26B131), Homebrew in ~/homebrew (non-default prefix).
+# $PROBE = a scratch directory. Outputs are real, trimmed where marked [...].
+
+## 1. QEMU
+$ qemu-system-riscv64 --version
+QEMU emulator version 10.1.3
+Copyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers
+$ brew info qemu | head -1
+==> qemu: 10.1.3 → stable 11.1.4, HEAD        # Homebrew's current stable is 11.1.4
+$ ls ~/homebrew/share/qemu | grep -E "opensbi|riscv"
+edk2-riscv-code.fd
+edk2-riscv-vars.fd
+opensbi-riscv32-generic-fw_dynamic.bin
+opensbi-riscv64-generic-fw_dynamic.bin
+
+$ qemu-system-riscv64 -machine virt -nographic -bios default     # no kernel; killed after 3 s
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 1
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : syscon-reboot
+Platform Shutdown Device  : syscon-poweroff
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 327 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 71 KB
+Firmware Heap Offset      : 0x49000
+Firmware Heap Size        : 35 KB (total), 2 KB (reserved), 11 KB (used), 21 KB (free)
+Firmware Scratch Size     : 4096 B (total), 416 B (used), 3680 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 0
+Domain0 HARTs             : 0*
+Domain0 Region00          : 0x0000000000100000-0x0000000000100fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x0000000010000000-0x0000000010000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region02          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region03          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region04          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region05          : 0x000000000c400000-0x000000000c5fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region06          : 0x000000000c000000-0x000000000c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region07          : 0x0000000000000000-0xffffffffffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000000000000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 0
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : sstc,zicntr,zihpm,zicboz,zicbom,sdtrig,svadu
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 2 bits
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Info       : 16 (0x0007fff8)
+Boot HART Debug Triggers  : 2 triggers
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+qemu-system-riscv64: terminating on signal 15 from pid N (<unknown process>)
+
+## 2. Rust
+$ rustc --version; cargo --version
+rustc 1.95.0 (59807616e 2026-04-14)
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+$ rustup show active-toolchain
+stable-aarch64-apple-darwin (default)
+$ time rustup target add riscv64gc-unknown-none-elf
+info: downloading component rust-std
+rustup target add riscv64gc-unknown-none-elf  0.46s user 0.10s system 0% cpu 2:24.11 total
+
+### hello/Cargo.toml
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2024"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+### hello/.cargo/config.toml
+[build]
+target = "riscv64gc-unknown-none-elf"
+
+[target.riscv64gc-unknown-none-elf]
+rustflags = ["-C", "link-arg=-Tlinker.ld"]
+runner = "qemu-system-riscv64 -machine virt -nographic -bios default -kernel"
+### hello/linker.ld
+OUTPUT_ARCH(riscv)
+ENTRY(_start)
+SECTIONS
+{
+    . = 0x80200000;
+    .text : { KEEP(*(.text.entry)) *(.text .text.*) }
+    .rodata : { *(.rodata .rodata.*) }
+    .data : { *(.data .data.*) *(.sdata .sdata.*) }
+    .bss : { *(.bss .bss.*) *(.sbss .sbss.*) }
+    . = ALIGN(16);
+    . = . + 16K;
+    stack_top = .;
+}
+### hello/src/main.rs
+#![no_std]
+#![no_main]
+
+use core::arch::global_asm;
+use core::panic::PanicInfo;
+
+global_asm!(
+    ".section .text.entry",
+    ".globl _start",
+    "_start:",
+    "    la sp, stack_top",
+    "    call kmain",
+);
+
+const UART: *mut u8 = 0x1000_0000 as *mut u8;
+
+#[unsafe(no_mangle)]
+extern "C" fn kmain() -> ! {
+    for &b in b"hello\n" {
+        unsafe { UART.write_volatile(b) };
+    }
+    // SBI System Reset extension (EID "SRST" = 0x53525354), FID 0:
+    // a0 = reset type 0 (shutdown), a1 = reason 0 (none).
+    unsafe {
+        core::arch::asm!(
+            "ecall",
+            in("a7") 0x5352_5354usize,
+            in("a6") 0usize,
+            inout("a0") 0usize => _,
+            inout("a1") 0usize => _,
+        );
+    }
+    loop {}
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}
+
+$ cargo build --release
+   Compiling hello v0.1.0 ($PROBE/hello)
+    Finished `release` profile [optimized] target(s) in 0.38s
+$ cargo clean && time cargo build      # dev profile, from clean
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.14s
+cargo build  0.07s user 0.06s system 74% cpu 0.169 total
+$ file target/riscv64gc-unknown-none-elf/release/hello; ls -l ...
+hello: ELF 64-bit LSB executable, UCB RISC-V, RVC, double-float ABI, version 1 (SYSV), statically linked, not stripped
+5280 bytes
+$ nm target/riscv64gc-unknown-none-elf/release/hello
+0000000080200000 T _start
+0000000080200010 T kmain
+0000000080204060 T stack_top
+(e_entry = 0x80200000)
+$ xcrun llvm-objdump -d hello
+llvm-objdump: error: 'hello': can't find target: unable to get target for 'riscv64--', see --version and --triple.
+
+$ python3 timeit.py qemu-system-riscv64 -machine virt -nographic -bios default -kernel hello   # run 1 of 3
+# timeit.py: wall time from spawning QEMU to the byte sequence 'hello' on its stdout
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+[...]
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+[...]
+Boot HART MEDELEG         : 0x0000000000f0b509
+hello
+
+[time to 'hello': 0.042 s; QEMU exited after 0.043 s, rc=0]
+# run 2:
+[time to 'hello': 0.041 s; QEMU exited after 0.042 s, rc=0]
+# run 3:
+[time to 'hello': 0.041 s; QEMU exited after 0.043 s, rc=0]
+$ time cargo run --release      # uses the runner in .cargo/config.toml
+[... OpenSBI banner ...]
+hello
+cargo run --release  0.04s user 0.02s system 49% cpu 0.116 total
+# Nothing above needs nightly: stable 1.95.0, no build-std, no rust-src, no #![feature].
+
+## 3. Debugger
+$ brew info riscv64-elf-gdb
+==> riscv64-elf-gdb: stable 18.1, HEAD
+Not installed
+Required (6): gmp, mpfr, python@3.15, readline, xz, zstd   (bottle exists: arm64_golden_gate)
+$ time brew install riscv64-elf-gdb
+==> Pouring mpfr--4.2.2.arm64_golden_gate.bottle.tar.gz
+==> Installing riscv64-elf-gdb
+==> Applying gdb/macos-system-ncurses.patch
+==> ../configure --target=riscv64-elf ...
+==> make
+==> make install-gdb
+This is a Tier 3 configuration:      # Homebrew in ~/homebrew, not /opt/homebrew: builds from source
+🍺  ~/homebrew/Cellar/riscv64-elf-gdb/18.1: 100 files, 14.4MB, built in 9 minutes
+brew install riscv64-elf-gdb  290.68s user 122.93s system 37% cpu 18:33.58 total
+$ riscv64-elf-gdb --version | head -1
+GNU gdb (GDB) 18.1
+
+$ qemu-system-riscv64 -machine virt -nographic -bios default -kernel hello -s -S &
+$ riscv64-elf-gdb -q -batch -x gdb-cmds.txt hello
+# gdb-cmds.txt:
+#   target remote :1234
+#   info registers pc
+#   break *0x80200000
+#   continue
+#   info registers pc sp
+#   x/4i $pc
+#   stepi
+#   info registers pc sp
+#   info registers ra a0 a1
+#   kill
+0x0000000000001000 in ?? ()
+pc             0x1000	0x1000
+Breakpoint 1 at 0x80200000
+
+Breakpoint 1, 0x0000000080200000 in _start ()
+pc             0x80200000	0x80200000 <_start>
+sp             0x80047ec0	0x80047ec0
+=> 0x80200000 <_start>:	auipc	sp,0x4
+   0x80200004 <_start+4>:	addi	sp,sp,96
+   0x80200008 <_start+8>:	auipc	ra,0x0
+   0x8020000c <_start+12>:	jalr	8(ra)
+0x0000000080200004 in _start ()
+pc             0x80200004	0x80200004 <_start+4>
+sp             0x80204000	0x80204000
+ra             0x8000e5d8	0x8000e5d8
+a0             0x0	0
+a1             0x87e00000	2279604224
+Kill the program being debugged? (y or n) [answered Y; input not from terminal]
+[Inferior 1 (process 1) killed]
+
+$ lldb --version
+lldb-2103.0.34.407
+Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+$ lldb hello --batch -s lldb-cmds.txt      # same QEMU -s -S
+(lldb) gdb-remote 1234
+Process 1 stopped
+* thread #1, stop reason = signal SIGTRAP
+       frame #0: 0x0000000000001000 
+->  0x1000: auipc  t0, 0x0
+    0x1004: addi   a2, t0, 0x28
+    0x1008: csrr   a0, mhartid
+    0x100c: ld     a1, 0x20(t0)
+Target 0: (hello) stopped.
+(lldb) register read pc
+      pc = 0x0000000000001000
+(lldb) breakpoint set --address 0x80200000
+Breakpoint 1: where = hello`_start, address = 0x0000000080200000
+(lldb) continue
+Process 1 resuming
+Process 1 stopped
+* thread #1, stop reason = breakpoint 1.1
+       frame #0: 0x0000000080200000 hello`_start
+hello`_start:
+->  0x80200000 <+0>:  auipc  sp, 0x4
+    0x80200004 <+4>:  addi   sp, sp, 0x60
+    0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0x8(ra)
+Target 0: (hello) stopped.
+(lldb) register read pc sp
+      pc = 0x0000000080200000 hello`_start  hello`_start
+      sp = 0x0000000080047ec0
+(lldb) thread step-inst
+Process 1 stopped
+* thread #1, stop reason = instruction step into
+       frame #0: 0x0000000080200004 hello`_start + 4
+hello`_start:
+->  0x80200004 <+4>:  addi   sp, sp, 0x60
+    0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0x8(ra)
+
+hello`kmain:
+    0x80200010 <+0>:  lui    a0, 0x10000
+Target 0: (hello) stopped.
+(lldb) register read pc sp
+      pc = 0x0000000080200004 hello`_start + 4  hello`_start + 4
+      sp = 0x0000000080204000
+(lldb) disassemble --pc --count 3
+hello`_start:
+->  0x80200004 <+4>:  addi   sp, sp, 0x60
+    0x80200008 <+8>:  auipc  ra, 0x0
+    0x8020000c <+12>: jalr   0x8(ra)
+(lldb) kill
+Process 1 exited with status = 6 (0x00000006) failed to send k packet
+(lldb) quit
+
+## 4. busybox (Alpine latest-stable = v3.25, release 3.25.0 dated 2026-12-03)
+$ curl -s https://dl-cdn.alpinelinux.org/alpine/v3.25/main/riscv64/APKINDEX.tar.gz | (busybox-static entry)
+P:busybox-static
+V:1.38.0-r9
+A:riscv64
+S:698019
+I:1030448
+T:Statically linked Busybox
+L:GPL-2.0-only
+o:busybox
+t:1796118733
+c:670c4c332e98ff2e88db95867c088c82161d1cf5
+$ curl -O https://dl-cdn.alpinelinux.org/alpine/v3.25/main/riscv64/busybox-static-1.38.0-r9.apk
+$ ls -l busybox-static-1.38.0-r9.apk; shasum -a 256 busybox-static-1.38.0-r9.apk
+698019 busybox-static-1.38.0-r9.apk
+d8b07317ed35e1eccdf4264e855d7546adb3f330e4166d6b60e8f6dd183fe508  busybox-static-1.38.0-r9.apk
+$ mkdir bb-x && cd bb-x && tar xzf ../busybox-static-1.38.0-r9.apk; find . -type f
+./.PKGINFO
+./.SIGN.RSA.alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub
+./bin/busybox.static   (1030448 bytes)
+$ file bin/busybox.static
+bin/busybox.static: ELF 64-bit LSB pie executable, UCB RISC-V, RVC, double-float ABI, version 1 (SYSV), static-pie linked, BuildID[sha1]=e49d77b837199cf22be7393c0b3daac3e9f5f028, stripped
+$ python3 elfph.py bin/busybox.static     # program headers
+e_type=3 (DYN) e_machine=243 e_entry=0x780c e_flags=0x5 phnum=8
+  RISCV_ATTRIBUTES off=0x0fb33d vaddr=0x000000 filesz=0x000078 memsz=0x000000 flags=R-- align=0x1
+  LOAD             off=0x000000 vaddr=0x000000 filesz=0x0f7f30 memsz=0x0f7f30 flags=R-X align=0x1000
+  LOAD             off=0x0f8138 vaddr=0x0f8138 filesz=0x003205 memsz=0x004e90 flags=RW- align=0x1000
+  DYNAMIC          off=0x0faca8 vaddr=0x0faca8 filesz=0x000170 memsz=0x000170 flags=RW- align=0x8
+  NOTE             off=0x000200 vaddr=0x000200 filesz=0x000024 memsz=0x000024 flags=R-- align=0x4
+  GNU_EH_FRAME     off=0x0f79a8 vaddr=0x0f79a8 filesz=0x00009c memsz=0x00009c flags=R-- align=0x4
+  GNU_STACK        off=0x000000 vaddr=0x000000 filesz=0x000000 memsz=0x000000 flags=RW- align=0x10
+  GNU_RELRO        off=0x0f8138 vaddr=0x0f8138 filesz=0x002ec8 memsz=0x002ec8 flags=R-- align=0x1
+$ strings -a bin/busybox.static | grep "BusyBox v1"
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC)
+# No PT_INTERP: no dynamic loader needed. Not run on the Mac.
+$ which qemu-riscv64; ls ~/homebrew/bin | grep -c "^qemu-riscv64$"
+qemu-riscv64 not found
+0          # QEMU user-mode emulation is Linux-only; Homebrew ships only qemu-system-*
+
+## 5. Linux reference
+# Alpine v3.25 has no riscv64 netboot/ directory (only minirootfs, standard ISO, uboot tarball 85,016,519 bytes).
+# Used Debian 13.8 (trixie) netboot instead:
+#   https://deb.debian.org/debian/dists/stable/main/installer-riscv64/current/images/netboot/debian-installer/riscv64/linux     31,167,488 bytes
+#     sha256 6666d20333fbc37f4ed797cbce0e790abb73abba0c9a6ca8734e676dbbc05127 (matches SHA256SUMS)
+#   .../netboot/debian-installer/riscv64/initrd.gz  43,519,052 bytes
+#     sha256 d6fbb67c7aa10e6c47ff098ca50aa5dd864bab3aaccf0b3b731de477c8a410d1 (matches SHA256SUMS)
+$ file linux
+linux: MS-DOS executable PE32+ executable (EFI application) RISC-V 64-bit (stripped to external PDB), for MS Windows
+$ strings linux | grep -m1 "Linux version"
+Linux version 6.12.117+deb13-riscv64 (debian-kernel@lists.debian.org) (riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP Debian 6.12.117-1 (2026-11-12)
+
+# (a) Debian kernel + our own 698,314-byte initramfs: busybox.static as /bin/busybox, /init =:
+#   #!/bin/busybox sh
+#   /bin/busybox --install -s /bin
+#   mount -t proc proc /proc
+#   mount -t sysfs sys /sys
+#   echo "== busybox init on Linux =="
+#   uname -a
+#   cat /proc/cpuinfo | head -8
+#   echo "uptime: $(cut -d' ' -f1 /proc/uptime) s"
+#   exec sh
+# plus a /dev/console char node (5,1) written directly into the newc cpio (no root needed).
+$ drive.py: qemu-system-riscv64 -machine virt -nographic -bios default -m 512M -kernel linux \
+      -initrd initramfs-busybox.cpio.gz -append "console=ttyS0 rdinit=/init"   # then types 3 commands
+[    0.000000] Linux version 6.12.117+deb13-riscv64 (debian-kernel@lists.debian.org) (riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP Debian 6.12.117-1 (2026-11-12)
+[    0.000000] random: crng init done
+[    0.000000] Machine model: riscv-virtio,qemu
+[    0.000000] SBI specification v2.0 detected
+[    0.000000] SBI implementation ID=0x1 Version=0x10005
+[    0.000000] SBI TIME extension detected
+[    0.000000] SBI IPI extension detected
+[    0.000000] SBI RFENCE extension detected
+[    0.000000] SBI SRST extension detected
+[...]
+[    0.608582] clk: Disabling unused clocks
+[    0.608831] PM: genpd: Disabling unused power domains
+[    0.668125] Freeing unused kernel image (initmem) memory: 2688K
+[    0.711656] Run /init as init process
+== busybox init on Linux ==
+Linux (none) 6.12.117+deb13-riscv64 #1 SMP Debian 6.12.117-1 (2026-11-12) riscv64 Linux
+processor	: 0
+hart		: 0
+isa		: rv64imafdch_zicbom_zicboz_zicntr_zicsr_zifencei_zihintntl_zihintpause_zihpm_zawrs_zfa_zca_zcd_zba_zbb_zbc_zbs_sstc_svvptc
+mmu		: sv57
+mvendorid	: 0x0
+marchid		: 0x0
+mimpid		: 0x0
+hart isa	: rv64imafdch_zicbom_zicboz_zicntr_zicsr_zifencei_zihintntl_zihintpause_zihpm_zawrs_zfa_zca_zcd_zba_zbb_zbc_zbs_sstc_svvptc
+uptime: 0.79 s
+sh: can't access tty; job control turned off
+~ # ls /bin | wc -l
+311
+~ # busybox | head -2
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+BusyBox is copyrighted by many authors between 1998-2015.
+~ # poweroff -f
+[    0.953623] reboot: Power down
+
+[prompt #1 at 1.40 s, #2 at 1.43 s, #3 at 1.46 s]
+[ended after 1.49 s, rc=0]
+
+# (b) Debian kernel + official installer initrd.gz, 120 s limit
+$ qemu-system-riscv64 -machine virt -nographic -bios default -m 1G -kernel linux -initrd initrd.gz -append console=ttyS0
+[    0.000000] Linux version 6.12.117+deb13-riscv64 (debian-kernel@lists.debian.org) (riscv64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP Debian 6.12.117-1 (2026-11-12)
+[    1.242178] Freeing unused kernel image (initmem) memory: 2688K
+[    1.288589] Run /init as init process
+Starting system log daemon: syslogd, klogd.
+[... full-screen installer UI (screen + newt) ...]
+<Go Back>
+<Tab> moves; <Space> selects; <Enter> activates buttons
+Choose the language
+English
+Select a language
+[ended after 120.40 s (killed by the harness): reached the installer's language menu]
+
+# Downloads deleted afterwards (linux 31.2 MB, initrd.gz 43.5 MB).
+
+## 6. Lima
+$ limactl --version
+limactl version 2.2.0
+# (existing instances for other books were not touched)

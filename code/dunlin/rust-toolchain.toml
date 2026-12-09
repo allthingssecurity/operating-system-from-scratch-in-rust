@@ -1,0 +1,9 @@
+# The compiler every chapter was built and tested with: stable Rust, the
+# version on the author's Mac. rustup reads this file and installs the
+# toolchain, its components and the RISC-V target the first time cargo runs
+# in this folder. code/lab/env.sh (RUST) names the same version.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["riscv64gc-unknown-none-elf"]

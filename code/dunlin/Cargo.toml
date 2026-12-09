@@ -1,0 +1,18 @@
+# dunlin: the book's kernel. Chapter 1 adds the first member, the kernel crate
+# `dunlin` in kernel/; later chapters add crates only when they need them
+# (WRITERS.md, "dunlin: the design every chapter builds on").
+[workspace]
+resolver = "3"
+members = ["kernel"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+# A kernel has nothing to unwind into: a panic stops the machine.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+debug = true    # keep line numbers for gdb and panic locations

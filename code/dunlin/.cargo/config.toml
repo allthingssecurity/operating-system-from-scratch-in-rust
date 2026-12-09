@@ -1,0 +1,16 @@
+# Everything in this workspace is built for the RISC-V machine, not for the
+# computer you type on.
+[build]
+target = "riscv64gc-unknown-none-elf"
+
+# `cargo run` boots the program in QEMU; cargo adds the program's path last.
+[target.riscv64gc-unknown-none-elf]
+runner = [
+    "qemu-system-riscv64",
+    "-machine", "virt",  # QEMU's simple made-up RISC-V computer
+    "-nographic",        # no window: the console is this terminal
+    "-bios", "default",  # run QEMU's own firmware (OpenSBI) first
+    "-m", "128M",        # 128 MiB of RAM, from 0x8000_0000
+    "-smp", "1",         # one CPU
+    "-kernel",           # ... and load our program
+]

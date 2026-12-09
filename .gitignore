@@ -1,0 +1,9 @@
+target/
+.venv/
+__pycache__/
+.DS_Store
+# disk images and downloads made by the chapter scripts (rebuilt on demand)
+*.img
+*.apk
+code/lab/cache/
+code/lab/out/

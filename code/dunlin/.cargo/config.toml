@@ -17,5 +17,9 @@ runner = [
     "-global", "virtio-mmio.force-legacy=false",
     "-drive", "file=target/disk.img,if=none,format=raw,id=disk",
     "-device", "virtio-blk-device,drive=disk",
+    # Chapter 10: a network card on QEMU's user network; the Mac's port
+    # 8080 is forwarded to the machine's port 80.
+    "-netdev", "user,id=net,hostfwd=tcp::8080-:80",
+    "-device", "virtio-net-device,netdev=net",
     "-kernel",           # ... and load our program
 ]

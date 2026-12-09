@@ -1,11 +1,11 @@
-//! Chapters 5, 6 and 8's runs, one per cargo feature (see Cargo.toml).
+//! Chapters 5, 6, 8 and 10's runs, one per cargo feature (see Cargo.toml).
 
 use crate::frame::FRAME;
 use crate::keyboard::{self, Key};
 use crate::lock::{self, SpinLock};
 use crate::sched::{self, set_preemption, spawn, wait, yield_now};
 use crate::timer::{self, TIMEBASE, busy, now};
-use crate::{finisher, println, programs, user, virtio};
+use crate::{finisher, net_card, println, programs, user, virtio};
 use alloc::format;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -404,4 +404,68 @@ fn report(what: &str, n: u64, len: usize, counts: u64) {
         tenths % 10,
         counts / n
     );
+}
+
+/// Chapter 10, before any TCP/IP: one frame made by hand. An ARP
+/// request (RFC 826) asks everyone on the wire "who has 10.0.2.2?
+/// tell 10.0.2.15"; QEMU's router answers with its MAC address.
+pub fn frame_demo() {
+    let mac = net_card::mac();
+    let mut frame = [0u8; 42];
+    // The Ethernet header: to everyone, from us, type 0x0806 (ARP).
+    frame[0..6].fill(0xff);
+    frame[6..12].copy_from_slice(&mac);
+    frame[12..14].copy_from_slice(&[0x08, 0x06]);
+    // ARP: Ethernet (1) and IPv4 (0x0800), 6- and 4-byte addresses,
+    // operation 1 (a request), our two addresses, then the asked one.
+    frame[14..22].copy_from_slice(&[0, 1, 0x08, 0x00, 6, 4, 0, 1]);
+    frame[22..28].copy_from_slice(&mac);
+    frame[28..32].copy_from_slice(&[10, 0, 2, 15]);
+    frame[38..42].copy_from_slice(&[10, 0, 2, 2]); // whose MAC?
+    println!("net: sending {} bytes:", frame.len());
+    hex(&frame);
+    assert!(net_card::send(&frame), "no free transmit buffer");
+    let mut buf = [0u8; net_card::MAX_FRAME];
+    let deadline = now() + TIMEBASE; // one second
+    let len = loop {
+        if let Some(len) = net_card::receive(&mut buf) {
+            break len;
+        }
+        if now() > deadline {
+            println!("net: no answer in one second");
+            finisher::exit(1);
+        }
+        // SAFETY: wfi only pauses until an interrupt (the card's).
+        unsafe { core::arch::asm!("wfi") };
+    };
+    println!(
+        "net: received {len} bytes after {} interrupt(s) from the card:",
+        net_card::rx_interrupts()
+    );
+    hex(&buf[..len]);
+    let reply = &buf[..len];
+    if len >= 42 && reply[12..14] == [0x08, 0x06] && reply[21] == 2 {
+        let who = &reply[28..32];
+        let at: [u8; 6] = reply[22..28].try_into().unwrap();
+        println!(
+            "net: ARP reply: {}.{}.{}.{} is at {}",
+            who[0],
+            who[1],
+            who[2],
+            who[3],
+            net_card::Mac(at)
+        );
+    }
+    finisher::exit(0)
+}
+
+/// Bytes in hexadecimal, 16 to a line, with the offset in front.
+fn hex(bytes: &[u8]) {
+    for (row, line) in bytes.chunks(16).enumerate() {
+        let mut s = alloc::string::String::new();
+        for b in line {
+            s.push_str(&format!(" {b:02x}"));
+        }
+        println!("  {:04x}:{s}", row * 16);
+    }
 }

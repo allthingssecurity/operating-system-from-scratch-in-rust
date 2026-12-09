@@ -1,9 +1,8 @@
-//! dunlin, chapter 8: a disk and a filesystem. A virtio block device
-//! holds numbered sectors; dunlin's filesystem on it holds named files
-//! and directories, read and written by programs through system calls,
-//! and /bin holds the programs exec runs. (Chapter 7's processes,
-//! chapter 6's user mode, chapter 5's tasks, chapter 4's memory and
-//! chapter 3's traps are underneath.)
+//! dunlin, chapter 10: a network card. QEMU's virtio-net card sends
+//! and receives Ethernet frames; the smoltcp library turns them into
+//! IP and TCP; sockets let user programs (a web server, a client) use
+//! TCP through file descriptors. (Chapter 9's shell, chapter 8's disk,
+//! chapter 7's processes and everything before are underneath.)
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
@@ -23,6 +22,8 @@ mod heap;
 mod keyboard;
 mod lock;
 mod memory;
+mod net;
+mod net_card;
 mod open;
 mod paging;
 mod panic;
@@ -37,6 +38,7 @@ mod selftest;
 mod space;
 mod syscall;
 mod sysfile;
+mod sysnet;
 mod task;
 mod timer;
 mod trace;
@@ -56,7 +58,7 @@ global_asm!(
     ".section .text.entry",
     ".globl _start",
     "_start:",
-    "    la sp, stack_top", // sp = the top of our 16 KiB stack
+    "    la sp, stack_top", // sp = the top of our 64 KiB stack
     "    call kmain",       // run Rust code; kmain never returns
 );
 
@@ -115,6 +117,17 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
         }
         if let Err(e) = files::mount() {
             println!("fs: no dunlin filesystem on the disk: {e:?}");
+        }
+    }
+    // Chapter 10: the network card, then TCP/IP on top of it.
+    if let Some(irq) = net_card::init() {
+        plic::enable(irq);
+        if cfg!(feature = "frame-demo") {
+            demos::frame_demo(); // one frame by hand, before TCP/IP
+        }
+        net::init();
+        if cfg!(feature = "ping") {
+            net::ping(3);
         }
     }
     if cfg!(feature = "selftest") {

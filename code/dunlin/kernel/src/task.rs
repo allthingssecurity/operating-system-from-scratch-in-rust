@@ -6,8 +6,9 @@ use crate::trap::TrapFrame;
 use alloc::vec::Vec;
 use core::arch::global_asm;
 
-/// Each task's stack: 16 KiB, as much as the boot stack.
-pub const STACK_SIZE: usize = 16 * 1024;
+/// Each task's stack: 64 KiB, as much as the boot stack (16 KiB until
+/// chapter 10: smoltcp's poll needs more, see linker.ld).
+pub const STACK_SIZE: usize = 64 * 1024;
 
 /// What a task needs back to go on where it stopped: the address to
 /// go on at (ra), its stack (sp) and s0 to s11. Every other register
@@ -100,7 +101,7 @@ impl Task {
     pub fn new(name: &'static str, entry: fn(), start: usize) -> Task {
         let stack = alloc::vec![0u8; STACK_SIZE];
         // The stack grows down from its end; RISC-V wants sp a multiple
-        // of 16, and the heap gives 16 KiB blocks 4 KiB-aligned.
+        // of 16, and the heap gives 64 KiB blocks 4 KiB-aligned.
         let top = stack.as_ptr() as usize + STACK_SIZE;
         let context = Context {
             ra: start, // switch's `ret` lands here, the first time

@@ -1,0 +1,33 @@
+# ch10's opening wall: chapter 9's dunlin (tag ch09) booted with the network card added to QEMU's flags, then curl on the Mac.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew), rustc 1.100.1, curl 8.7.1, 2026-12-08
+# QEMU flags: as ch09's session.sh plus -netdev user,id=net,hostfwd=tcp::8080-:80 -device virtio-net-device,netdev=net (code/ch10-network/session.sh run in a checkout of ch09).
+dunlin 0.9.0
+virtio: 0x10007000: magic 0x74726976, version 2, device id 1, irq 7
+virtio: 0x10008000: magic 0x74726976, version 2, device id 2, irq 8
+virtio: 6 of 8 slots empty
+virtio: features: the device offers 0x10130006e54, we accept 0x100000000
+virtio: queue 0: 8 entries (the device allows 1024), at 0x80281000; the disk has 16384 sectors (8192 KiB)
+fs: 2048 blocks of 4096 bytes: bitmap at 1, 128 inodes at 2-3, data from 4
+main: starting /bin/init as pid 1; 32121 frames free
+dunlin$ ls /bin
+   3   16392  args
+   4   20544  cat
+   5   15840  consumer
+   6   20880  cost
+   7   31928  dsh
+   8   16520  echo
+   9   20568  grep
+  10   15672  init
+  11   26368  ls
+  12   16864  note
+  13   15600  nothing
+  14   20824  producer
+  15   20648  tree
+  16   15752  wc
+dunlin$ exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 32096 frames free; 25 fewer, and the heap grew by 25 pages
+-- on the Mac, while dunlin ran:
+$ curl -sS --max-time 5 http://localhost:8080/
+curl: (28) Operation timed out after 5007 milliseconds with 0 bytes received

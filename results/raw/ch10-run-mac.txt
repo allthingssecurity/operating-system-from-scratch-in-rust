@@ -1,0 +1,153 @@
+# ch10: code/ch10-network/run.sh (nice 10), every run the chapter quotes, in order; session.sh types each line after the prompt and runs the Mac's side (curl, load.py).
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, smoltcp 0.14.0, Python 3.15.2, curl 8.7.1, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 -global virtio-mmio.force-legacy=false, chapter 8's virtio disk (a fresh mkfs image per boot), -netdev user,id=net,hostfwd=tcp::8080-:80 -device virtio-net-device,netdev=net. Times (ping us, load.py) vary from run to run.
+== cargo run --features frame-demo
+net: virtio-net at 0x10007000, irq 7, features 0x100000020, MAC 52:54:00:12:34:56
+net: 8 receive buffers posted, 8 transmit buffers free
+net: sending 42 bytes:
+  0000: ff ff ff ff ff ff 52 54 00 12 34 56 08 06 00 01
+  0010: 08 00 06 04 00 01 52 54 00 12 34 56 0a 00 02 0f
+  0020: 00 00 00 00 00 00 0a 00 02 02
+net: received 64 bytes after 1 interrupt(s) from the card:
+  0000: 52 54 00 12 34 56 52 55 0a 00 02 02 08 06 00 01
+  0010: 08 00 06 04 00 02 52 55 0a 00 02 02 0a 00 02 02
+  0020: 52 54 00 12 34 56 0a 00 02 0f 00 00 00 00 00 00
+  0030: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+net: ARP reply: 10.0.2.2 is at 52:55:0a:00:02:02
+[QEMU exit code 0]
+== cargo run --features ping
+net: virtio-net at 0x10007000, irq 7, features 0x100000020, MAC 52:54:00:12:34:56
+net: 8 receive buffers posted, 8 transmit buffers free
+net: 10.0.2.15/24, gateway 10.0.2.2
+net: ping 10.0.2.2 seq 0: type 0 from 10.0.2.2, 19 bytes, data the same
+net: ping 10.0.2.2 seq 1: type 0 from 10.0.2.2, 19 bytes, data the same
+net: ping 10.0.2.2 seq 2: type 0 from 10.0.2.2, 19 bytes, data the same
+net: 4 interrupts from the card
+net: ping seq 0: 10442 us
+net: ping seq 1: 11166 us
+net: ping seq 2: 593 us
+main: starting /bin/init as pid 1; 32045 frames free
+dunlin$ exit
+init: the shell exited with code 0
+main: /bin/init exited with code 0
+main: 31997 frames free; 48 fewer, and the heap grew by 48 pages
+[QEMU exit code 0]
+== fetch, then httpd and curl
+net: virtio-net at 0x10007000, irq 7, features 0x100000020, MAC 52:54:00:12:34:56
+net: 8 receive buffers posted, 8 transmit buffers free
+net: 10.0.2.15/24, gateway 10.0.2.2
+main: starting /bin/init as pid 1; 32050 frames free
+dunlin$ fetch 10.0.2.2 8000 /hello.txt
+HTTP/1.0 200 OK
+Server: SimpleHTTP Python/3.15.2
+Date: Tue, 08 Dec 2026 15:49:12 GMT
+Content-type: text/plain
+Content-Length: 20
+Last-Modified: Tue, 08 Dec 2026 15:49:10 GMT
+
+Hello from the Mac.
+fetch: 202 bytes from 10.0.2.2:8000
+dunlin$ httpd
+httpd: listening on port 80
+httpd: 10.0.2.2 GET /index.html: 200, 237 bytes
+httpd: 10.0.2.2 GET /missing.html: 404
+-- on this computer:
+$ curl -s -i http://localhost:8080/
+HTTP/1.0 200 OK
+Content-Type: text/html
+Content-Length: 237
+Connection: close
+
+<!DOCTYPE html>
+<html>
+<head><title>dunlin</title></head>
+<body>
+<h1>Hello from dunlin</h1>
+<p>This page is a file on dunlin's disk, sent by httpd, a user
+program, through a socket, smoltcp and a virtio network card.</p>
+</body>
+</html>
+$ curl -s -i http://localhost:8080/missing.html
+HTTP/1.0 404 Not Found
+Content-Length: 10
+
+not found
+[QEMU exit code 0]
+== DUNLIN_TRACE=sys: httpd, one request
+net: virtio-net at 0x10007000, irq 7, features 0x100000020, MAC 52:54:00:12:34:56
+net: 8 receive buffers posted, 8 transmit buffers free
+net: 10.0.2.15/24, gateway 10.0.2.2
+main: starting /bin/init as pid 1; 32050 frames free
+[trace sys] pid 1 clone(17, 0x0) = 2
+[trace sys] pid 2 execve(0x4000228c) = 0
+dunlin$ [trace sys] pid 2 write(1, 0x7ffff308, 8) = 8
+httpd
+[trace sys] pid 2 read(0, 0x7ffff468, 512) = 6
+[trace sys] pid 2 clone(17, 0x0) = 3
+[trace sys] pid 3 execve(0x7ffff170) = 0
+[trace sys] pid 3 socket(2, 1, 0) = 3
+[trace sys] pid 3 bind(3, 0x7ffffe10, 16) = 0
+[trace sys] pid 3 listen(3, 4, 0) = 0
+httpd: listening on port 80
+[trace sys] pid 3 write(1, 0x7ffffd78, 28) = 28
+[trace sys] pid 3 accept(3, 0x7ffffde8, 0x7ffffdfc) = 4
+[trace sys] pid 3 read(4, 0x7ffff760, 1024) = 77
+[trace sys] pid 3 openat(-100, "/www/index.html", 0o0) = 5
+[trace sys] pid 3 fstat(5, 0x7fffe220, 0) = 0
+[trace sys] pid 3 write(4, 0x7fffe558, 84) = 84
+[trace sys] pid 3 read(5, 0x7fffe668, 4096) = 237
+[trace sys] pid 3 write(4, 0x7fffe668, 237) = 237
+[trace sys] pid 3 read(5, 0x7fffe668, 4096) = 0
+[trace sys] pid 3 close(5) = 0
+httpd: 10.0.2.2 GET /index.html: 200, 237 bytes
+[trace sys] pid 3 write(1, 0x7ffff5d8, 48) = 48
+[trace sys] pid 3 close(4) = 0
+-- on this computer:
+$ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/
+200
+[QEMU exit code 0]
+== test.sh
+test mac_address_prints_with_colons ... ok
+selftest: 33 passed, 0 failed
+PASS: QEMU exit code 0
+== debug: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 1.40 s, 143.2 requests/s
+load: latency median 4.19 ms, min 3.81 ms, 90th percentile 18.44 ms, max 26.97 ms
+== debug: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 1.74 s, 114.7 requests/s
+load: latency median 4.73 ms, min 4.03 ms, 90th percentile 19.45 ms, max 30.61 ms
+== debug: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 1.82 s, 110.2 requests/s
+load: latency median 5.29 ms, min 4.05 ms, 90th percentile 19.84 ms, max 36.30 ms
+== debug: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 2.07 s, 96.6 requests/s
+load: latency median 5.72 ms, min 4.04 ms, 90th percentile 21.53 ms, max 46.83 ms
+== debug: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 1.73 s, 115.3 requests/s
+load: latency median 4.65 ms, min 4.04 ms, 90th percentile 19.47 ms, max 78.44 ms
+== release: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 0.30 s, 671.1 requests/s
+load: latency median 1.47 ms, min 1.16 ms, 90th percentile 1.71 ms, max 2.02 ms
+== release: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 0.33 s, 612.7 requests/s
+load: latency median 1.61 ms, min 1.21 ms, 90th percentile 1.81 ms, max 3.93 ms
+== release: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 0.30 s, 666.3 requests/s
+load: latency median 1.46 ms, min 1.38 ms, 90th percentile 1.64 ms, max 3.40 ms
+== release: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 0.33 s, 607.2 requests/s
+load: latency median 1.60 ms, min 1.35 ms, 90th percentile 1.71 ms, max 7.62 ms
+== release: httpd -q, load.py 200
+load: 200 requests for http://localhost:8080/, 237 bytes each, one at a time
+load: 0.31 s, 640.2 requests/s
+load: latency median 1.50 ms, min 1.38 ms, 90th percentile 1.67 ms, max 7.44 ms
+ch10: OK

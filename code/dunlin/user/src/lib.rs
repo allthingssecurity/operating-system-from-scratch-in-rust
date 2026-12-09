@@ -344,6 +344,109 @@ impl Lines {
     }
 }
 
+// Chapter 10: sockets, with Linux's numbers on riscv64.
+const SOCKET: usize = 198;
+const BIND: usize = 200;
+const LISTEN: usize = 201;
+const ACCEPT: usize = 202;
+const CONNECT: usize = 203;
+const AF_INET: usize = 2; // IPv4
+const SOCK_STREAM: usize = 1; // TCP
+
+/// An IPv4 address and a port: 10.0.2.2:8000.
+#[derive(Clone, Copy)]
+pub struct SockAddr {
+    pub ip: [u8; 4],
+    pub port: u16,
+}
+
+impl SockAddr {
+    /// Linux's struct sockaddr_in: the family, the port (most
+    /// significant byte first), the address, 8 zero bytes.
+    fn to_bytes(self) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        b[0..2].copy_from_slice(&(AF_INET as u16).to_le_bytes());
+        b[2..4].copy_from_slice(&self.port.to_be_bytes());
+        b[4..8].copy_from_slice(&self.ip);
+        b
+    }
+
+    /// "10.0.2.2" and a port; None if the address is not four numbers.
+    pub fn parse(ip: &str, port: u16) -> Option<SockAddr> {
+        let mut out = [0u8; 4];
+        let mut parts = ip.split('.');
+        for byte in &mut out {
+            *byte = parts.next()?.parse().ok()?;
+        }
+        parts.next().is_none().then_some(SockAddr { ip: out, port })
+    }
+}
+
+impl fmt::Display for SockAddr {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let [a, b, c, d] = self.ip;
+        write!(f, "{a}.{b}.{c}.{d}:{}", self.port)
+    }
+}
+
+/// A new TCP socket: its file descriptor.
+pub fn socket() -> isize {
+    syscall(SOCKET, [AF_INET, SOCK_STREAM, 0, 0])
+}
+
+pub fn bind(fd: usize, addr: SockAddr) -> isize {
+    let b = addr.to_bytes();
+    syscall(BIND, [fd, b.as_ptr() as usize, b.len(), 0])
+}
+
+pub fn listen(fd: usize, backlog: usize) -> isize {
+    syscall(LISTEN, [fd, backlog, 0, 0])
+}
+
+/// Wait for a connection: its descriptor, and who it is from.
+pub fn accept(fd: usize) -> Result<(usize, SockAddr), isize> {
+    let mut b = [0u8; 16];
+    let mut len = 16u32;
+    let r = syscall(
+        ACCEPT,
+        [fd, b.as_mut_ptr() as usize, &raw mut len as usize, 0],
+    );
+    if r < 0 {
+        return Err(r);
+    }
+    let addr = SockAddr {
+        ip: [b[4], b[5], b[6], b[7]],
+        port: u16::from_be_bytes([b[2], b[3]]),
+    };
+    Ok((r as usize, addr))
+}
+
+pub fn connect(fd: usize, addr: SockAddr) -> isize {
+    let b = addr.to_bytes();
+    syscall(CONNECT, [fd, b.as_ptr() as usize, b.len(), 0])
+}
+
+/// Write all of `bytes`, however many calls it takes.
+pub fn write_all(fd: usize, mut bytes: &[u8]) -> isize {
+    while !bytes.is_empty() {
+        let n = write(fd, bytes);
+        if n <= 0 {
+            return n;
+        }
+        bytes = &bytes[n as usize..];
+    }
+    0
+}
+
+impl Line {
+    /// A line with `args` formatted into it.
+    pub fn from_fmt(args: fmt::Arguments) -> Line {
+        let mut line = Line::new();
+        let _ = line.write_fmt(args);
+        line
+    }
+}
+
 #[macro_export]
 macro_rules! println {
     ($($arg:tt)*) => { $crate::print!("{}\n", format_args!($($arg)*)) };

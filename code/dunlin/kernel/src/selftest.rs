@@ -53,6 +53,12 @@ const TESTS: &[(&str, fn())] = &[
         pipe_without_writers_is_at_end,
     ),
     ("pipe_without_readers_refuses", pipe_without_readers_refuses),
+    // Chapter 10.
+    ("checksum_of_a_known_packet", checksum_of_a_known_packet),
+    (
+        "mac_address_prints_with_colons",
+        mac_address_prints_with_colons,
+    ),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -396,4 +402,21 @@ fn pipe_without_readers_refuses() {
     drop(File::PipeRead(p.clone())); // nobody will ever read
     assert!(p.write(b"lost").is_err());
     drop(w);
+}
+
+/// RFC 1071's own example: the words 0x0001 0xf203 0xf4f5 0xf6f7 sum
+/// to 0xddf2 (with the carry folded in), so the checksum is 0x220d.
+fn checksum_of_a_known_packet() {
+    let bytes = [0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7];
+    assert_eq!(crate::net::checksum(&bytes), 0x220d);
+    // A packet with its checksum in place sums to 0 (checks as 0).
+    let mut echo = [8, 0, 0, 0, 0xd0, 0xd0, 0, 1, b'h', b'i'];
+    let sum = crate::net::checksum(&echo);
+    echo[2..4].copy_from_slice(&sum.to_be_bytes());
+    assert_eq!(crate::net::checksum(&echo), 0);
+}
+
+fn mac_address_prints_with_colons() {
+    let mac = crate::net_card::Mac([0x52, 0x54, 0, 0x12, 0x34, 0x56]);
+    assert_eq!(format!("{mac}"), "52:54:00:12:34:56");
 }

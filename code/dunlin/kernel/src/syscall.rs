@@ -4,8 +4,12 @@
 //! uses on RISC-V (its include/uapi/asm-generic/unistd.h).
 
 use crate::open::{self, FSTAT, GETDENTS64, LSEEK, OPENAT};
+use crate::sysnet::{
+    ACCEPT, ACCEPT4, BIND, CONNECT, LISTEN, RECVFROM, SENDTO, SETSOCKOPT,
+    SHUTDOWN, SOCKET,
+};
 use crate::trap::TrapFrame;
-use crate::{print, println, process, sched, sysfile, trace, user};
+use crate::{print, println, process, sched, sysfile, sysnet, trace, user};
 
 // Chapter 9: file descriptors and pipes.
 pub const DUP3: usize = 24;
@@ -57,6 +61,24 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
         CLONE => ("clone", process::fork(frame, a0, a1)),
         EXECVE => ("execve", process::exec(frame, a0, a1)),
         WAIT4 => ("wait4", process::wait(a0 as isize, a1)),
+        // Chapter 10: sockets.
+        SOCKET if proc.is_some() => ("socket", sysnet::socket(a0, a1)),
+        BIND if proc.is_some() => ("bind", sysnet::bind(a0, a1, a2)),
+        LISTEN if proc.is_some() => ("listen", sysnet::listen(a0, a1)),
+        ACCEPT | ACCEPT4 if proc.is_some() => {
+            ("accept", sysnet::accept(a0, a1, a2))
+        }
+        CONNECT if proc.is_some() => ("connect", sysnet::connect(a0, a1, a2)),
+        SENDTO if proc.is_some() => {
+            ("sendto", sysnet::sendto(a0, a1, a2, r[14]))
+        }
+        RECVFROM if proc.is_some() => {
+            ("recvfrom", sysnet::recvfrom(a0, a1, a2))
+        }
+        SETSOCKOPT if proc.is_some() => {
+            ("setsockopt", sysnet::setsockopt(a0, a1, a2))
+        }
+        SHUTDOWN if proc.is_some() => ("shutdown", sysnet::shutdown(a0, a1)),
         _ => ("unknown", NO_SUCH_CALL),
     };
     if trace::on("sys") {
@@ -99,6 +121,15 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
             }
             CLOSE => println!("[trace sys] {who} close({a0}) = {result}"),
             READ | GETDENTS64 | LSEEK | FSTAT => println!(
+                "[trace sys] {who} {name}({a0}, {a1:#x}, {a2}) = {result}"
+            ),
+            SOCKET | LISTEN | SETSOCKOPT | SHUTDOWN => println!(
+                "[trace sys] {who} {name}({a0}, {a1}, {a2}) = {result}"
+            ),
+            ACCEPT | ACCEPT4 => println!(
+                "[trace sys] {who} accept({a0}, {a1:#x}, {a2:#x}) = {result}"
+            ),
+            BIND | CONNECT | SENDTO | RECVFROM => println!(
                 "[trace sys] {who} {name}({a0}, {a1:#x}, {a2}) = {result}"
             ),
             _ => println!("[trace sys] {who} call {n} = {result}"),

@@ -30,7 +30,9 @@ SECTIONS
     .bss : { *(.bss .bss.*) *(.sbss .sbss.*) }  /* zeroed variables */
 
     . = ALIGN(16);
-    . = . + 16K;              /* 16 KiB of stack, which grows down... */
+    /* Chapter 10: 64 KiB (it was 16). smoltcp's poll, built without
+       optimisation, needs more than 16 KiB of stack on its own. */
+    . = . + 64K;              /* 64 KiB of stack, which grows down... */
     stack_top = .;            /* ...from here */
     . = ALIGN(4K);
     kernel_end = .;           /* variables and stack: read and write */

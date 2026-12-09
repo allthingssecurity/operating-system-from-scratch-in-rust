@@ -2,7 +2,7 @@
 //! the firmware interrupts us when it passes a deadline we choose.
 //! Chapter 5: a tick every 10 ms, and each tick may end a task's turn.
 
-use crate::{csr, sbi, sched};
+use crate::{csr, net, sbi, sched};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// `time` counts per second on QEMU's `virt` machine: the device tree's
@@ -43,6 +43,7 @@ pub fn on_tick() {
     let next = DEADLINE.load(Relaxed) + SLICE;
     DEADLINE.store(next, Relaxed);
     sbi::set_timer(next);
+    net::poll(); // chapter 10: TCP's clocks run on the tick too
     sched::on_tick();
 }
 

@@ -3,7 +3,7 @@
 //! number may be the console, a file on the disk (chapter 8's open
 //! file) or one end of a pipe, and read, write and close work the
 //! same on all of them. fork copies the table, exec keeps it, exit
-//! closes it.
+//! closes it. Chapter 10: a socket is one more kind of open file.
 
 use crate::lock::SpinLock;
 use crate::open::Open;
@@ -16,6 +16,7 @@ pub enum File {
     Disk(SpinLock<Open>), // chapter 8's open file: inode and offset
     PipeRead(Arc<Pipe>),
     PipeWrite(Arc<Pipe>),
+    Socket(usize), // chapter 10: a network connection (net.rs)
 }
 
 /// Slots per process: descriptors 0 to 15.
@@ -43,6 +44,7 @@ impl Drop for File {
         match self {
             File::PipeRead(p) => p.close(false),
             File::PipeWrite(p) => p.close(true),
+            File::Socket(id) => crate::net::close(*id),
             File::Console | File::Disk(_) => {}
         }
     }
@@ -56,6 +58,7 @@ impl File {
             File::Disk(o) => alloc::format!("inode {}", o.lock_irq().inode),
             File::PipeRead(p) => alloc::format!("pipe {} read", p.id),
             File::PipeWrite(p) => alloc::format!("pipe {} write", p.id),
+            File::Socket(id) => alloc::format!("socket {id}"),
         }
     }
 }

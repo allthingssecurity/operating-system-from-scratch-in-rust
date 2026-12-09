@@ -24,6 +24,10 @@ LIMA_VERSION=${LIMA_VERSION:-2.2.0}
 QEMU_VERSION_LINUX=${QEMU_VERSION_LINUX:-TODO}   # TODO: recorded at the first linux-box.sh create
 GDB_VERSION_LINUX=${GDB_VERSION_LINUX:-TODO}     # TODO: recorded at the first linux-box.sh create
 
+# --- Chapter 10: the one library dunlin uses, pinned with = in
+# code/dunlin/kernel/Cargo.toml (cargo fetches it from crates.io) ---
+SMOLTCP=${SMOLTCP:-0.14.0}               # 0BSD, MSRV 1.91; default-features off
+
 # --- Chapter 11: unmodified static busybox from Alpine Linux (riscv64) ---
 ALPINE=${ALPINE:-v3.25}
 BUSYBOX_STATIC=${BUSYBOX_STATIC:-1.38.0-r9}   # static-pie, BusyBox v1.38.0

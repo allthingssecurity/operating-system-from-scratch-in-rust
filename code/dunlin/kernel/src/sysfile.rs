@@ -5,7 +5,7 @@
 
 use crate::fd::{self, File};
 use crate::pipe::{self, Pipe};
-use crate::{console, open, print, process, sched, space};
+use crate::{console, open, print, process, sched, space, sysnet};
 use alloc::{sync::Arc, vec};
 
 // Errors, with Linux's numbers.
@@ -29,6 +29,7 @@ pub fn read(fd: usize, buf: usize, len: usize) -> isize {
     };
     let bytes = match &*file {
         File::Disk(_) => return open::read(fd, buf, len), // chapter 8
+        File::Socket(id) => return sysnet::read(*id, buf, len), // ch. 10
         File::Console => console::read(len.min(pipe::SIZE)),
         File::PipeRead(p) => {
             let mut bytes = vec![0; len.min(pipe::SIZE)];
@@ -53,6 +54,9 @@ pub fn write(fd: usize, buf: usize, len: usize) -> isize {
     if let File::Disk(_) = &*file {
         return open::write(fd, buf, len);
     }
+    if let File::Socket(id) = &*file {
+        return sysnet::write(*id, buf, len); // chapter 10
+    }
     let mut chunk = vec![0; len.min(pipe::SIZE)];
     let mut done = 0;
     while done < len {
@@ -69,7 +73,7 @@ pub fn write(fd: usize, buf: usize, len: usize) -> isize {
                 }
             }
             File::PipeRead(_) => return EBADF, // not open for writing
-            File::Disk(_) => unreachable!("handled above"),
+            File::Disk(_) | File::Socket(_) => unreachable!("handled above"),
         }
         done += n;
     }

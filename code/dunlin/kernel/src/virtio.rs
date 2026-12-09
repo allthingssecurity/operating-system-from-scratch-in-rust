@@ -5,6 +5,8 @@
 //! does the work, puts the number in the used ring and interrupts us.
 //! Register offsets and bits: the virtio 1.x specification, 4.2.2
 //! (MMIO), 2.7 (split virtqueues) and 5.2.6 (block requests).
+//! Chapter 10: the start-up steps and the queue layout are shared with
+//! the network card (net_card.rs), so they are `pub` here.
 
 use crate::frame::{self, FRAME};
 use crate::lock::SpinLock;
@@ -19,7 +21,7 @@ pub const SLOTS: usize = 8;
 // The MMIO registers, as offsets from a slot's address (spec 4.2.2).
 const MAGIC_VALUE: usize = 0x000; // "virt", 0x7472_6976
 const VERSION: usize = 0x004; // 2 for a virtio 1.x device
-const DEVICE_ID: usize = 0x008; // 0 empty, 2 a block device
+const DEVICE_ID: usize = 0x008; // 0 empty, 1 a network card, 2 a disk
 const DEVICE_FEATURES: usize = 0x010;
 const DEVICE_FEATURES_SEL: usize = 0x014;
 const DRIVER_FEATURES: usize = 0x020;
@@ -28,14 +30,14 @@ const QUEUE_SEL: usize = 0x030;
 const QUEUE_SIZE_MAX: usize = 0x034;
 const QUEUE_SIZE: usize = 0x038;
 const QUEUE_READY: usize = 0x044;
-const QUEUE_NOTIFY: usize = 0x050;
-const INTERRUPT_STATUS: usize = 0x060;
-const INTERRUPT_ACK: usize = 0x064;
+pub const QUEUE_NOTIFY: usize = 0x050;
+pub const INTERRUPT_STATUS: usize = 0x060;
+pub const INTERRUPT_ACK: usize = 0x064;
 const STATUS: usize = 0x070;
 const QUEUE_DESC: usize = 0x080; // low 32 bits; high at +4
 const QUEUE_DRIVER: usize = 0x090; // the available ring
 const QUEUE_DEVICE: usize = 0x0a0; // the used ring
-const CONFIG: usize = 0x100; // a block device: its size in sectors
+pub const CONFIG: usize = 0x100; // the device's own settings
 
 const MAGIC: u32 = 0x7472_6976;
 const BLOCK_DEVICE: u32 = 2;
@@ -47,20 +49,20 @@ const DRIVER_OK: u32 = 4; // ready: requests may come
 const FEATURES_OK: u32 = 8; // we agree on the features
 
 /// Feature bit 32, VIRTIO_F_VERSION_1: "I am a 1.x driver". The only
-/// one we accept.
-const VERSION_1: u64 = 1 << 32;
+/// one the disk accepts.
+pub const VERSION_1: u64 = 1 << 32;
 
 /// Entries in our queue: one request takes three, so 8 is plenty.
-const QUEUE: usize = 8;
+pub const QUEUE: usize = 8;
 
 // Where the three tables sit in their frame (spec 2.7: 16-byte
 // descriptors aligned to 16, the available ring to 2, used to 4).
-const AVAIL: usize = 16 * QUEUE; // 128
-const USED: usize = 256;
+pub const AVAIL: usize = 16 * QUEUE; // 128
+pub const USED: usize = 256;
 
 // Descriptor flags (spec 2.7.5).
 const NEXT: u16 = 1; // the request goes on in descriptor `next`
-const DEVICE_WRITES: u16 = 2; // the device writes here (we read)
+pub const DEVICE_WRITES: u16 = 2; // the device writes here (we read)
 
 // Request types and the status the device writes (spec 5.2.6).
 const READ: u32 = 0; // VIRTIO_BLK_T_IN
@@ -71,11 +73,11 @@ pub const SECTOR: usize = 512;
 
 /// One descriptor: "`len` bytes at physical address `addr`".
 #[repr(C)]
-struct Desc {
-    addr: u64,
-    len: u32,
-    flags: u16,
-    next: u16,
+pub struct Desc {
+    pub addr: u64,
+    pub len: u32,
+    pub flags: u16,
+    pub next: u16,
 }
 
 struct Disk {
@@ -93,12 +95,12 @@ struct Disk {
 /// The interrupt handler takes this lock too: take it with lock_irq.
 static DISK: SpinLock<Option<Disk>> = SpinLock::new(None);
 
-fn r32(addr: usize) -> u32 {
+pub fn r32(addr: usize) -> u32 {
     // SAFETY: a device register in a virtio slot, which memory.rs maps.
     unsafe { (addr as *const u32).read_volatile() }
 }
 
-fn w32(addr: usize, value: u32) {
+pub fn w32(addr: usize, value: u32) {
     // SAFETY: as in r32.
     unsafe { (addr as *mut u32).write_volatile(value) }
 }
@@ -112,6 +114,15 @@ fn w64(addr: usize, value: usize) {
 /// Look at all eight slots and set up the first disk found. Returns
 /// its interrupt source, for the PLIC.
 pub fn init() -> Option<usize> {
+    let (base, irq) = scan(BLOCK_DEVICE, true)?;
+    setup(base, irq);
+    Some(irq)
+}
+
+/// Look at all eight slots (saying what is in each if `show`) and
+/// return the slot and interrupt source of the first 1.x device with
+/// this id.
+pub fn scan(want: u32, show: bool) -> Option<(usize, usize)> {
     let mut empty = 0;
     let mut found = None;
     for slot in 0..SLOTS {
@@ -122,12 +133,14 @@ pub fn init() -> Option<usize> {
             empty += 1;
             continue;
         }
-        println!(
-            "virtio: {base:#x}: magic {magic:#x}, version {version}, \
+        if show {
+            println!(
+                "virtio: {base:#x}: magic {magic:#x}, version {version}, \
              device id {id}, irq {}",
-            slot + 1
-        );
-        if id == BLOCK_DEVICE && found.is_none() {
+                slot + 1
+            );
+        }
+        if id == want && found.is_none() {
             if version != 2 {
                 println!(
                     "virtio: a legacy device; start QEMU with \
@@ -138,52 +151,17 @@ pub fn init() -> Option<usize> {
             found = Some((base, slot + 1));
         }
     }
-    println!("virtio: {empty} of {SLOTS} slots empty");
-    let (base, irq) = found?;
-    setup(base, irq);
-    Some(irq)
+    if show {
+        println!("virtio: {empty} of {SLOTS} slots empty");
+    }
+    found
 }
 
-/// The start-up dance of spec 3.1.1: reset, say hello, agree on
-/// features, hand over the queue, say ready.
+/// The disk's start-up: spec 3.1.1's steps (start), queue 0, ready.
 fn setup(base: usize, irq: usize) {
-    let status = |s| w32(base + STATUS, s);
-    status(0); // reset
-    status(ACKNOWLEDGE);
-    status(ACKNOWLEDGE | DRIVER);
-    // Features: 64 bits, read 32 at a time.
-    let mut offered = 0u64;
-    for half in 0..2 {
-        w32(base + DEVICE_FEATURES_SEL, half);
-        offered |= (r32(base + DEVICE_FEATURES) as u64) << (32 * half);
-    }
-    let accepted = offered & VERSION_1;
-    for half in 0..2 {
-        w32(base + DRIVER_FEATURES_SEL, half);
-        w32(base + DRIVER_FEATURES, (accepted >> (32 * half)) as u32);
-    }
-    println!(
-        "virtio: features: the device offers {offered:#x}, we accept \
-         {accepted:#x}"
-    );
-    status(ACKNOWLEDGE | DRIVER | FEATURES_OK);
-    assert!(
-        r32(base + STATUS) & FEATURES_OK != 0,
-        "virtio: the device refused our features"
-    );
-    // Queue 0, the only one a block device has.
-    w32(base + QUEUE_SEL, 0);
-    let max = r32(base + QUEUE_SIZE_MAX) as usize;
-    assert!(max >= QUEUE, "virtio: queue 0 is too small");
-    w32(base + QUEUE_SIZE, QUEUE as u32);
-    // RAM is mapped at its own address, so a frame's address is also
-    // the physical address the device needs.
-    let ring = frame::alloc().expect("no frame for the virtqueue");
-    w64(base + QUEUE_DESC, ring);
-    w64(base + QUEUE_DRIVER, ring + AVAIL);
-    w64(base + QUEUE_DEVICE, ring + USED);
-    w32(base + QUEUE_READY, 1);
-    status(ACKNOWLEDGE | DRIVER | FEATURES_OK | DRIVER_OK);
+    start(base, VERSION_1);
+    let (ring, max) = add_queue(base, 0);
+    ready(base);
     let sectors =
         r32(base + CONFIG) as u64 | (r32(base + CONFIG + 4) as u64) << 32;
     println!(
@@ -202,6 +180,59 @@ fn setup(base: usize, irq: usize) {
         waiter: 0,
         busy: false,
     });
+}
+
+/// The first steps of spec 3.1.1: reset, say hello, agree on features
+/// (the ones in `wanted` that the device offers). Returns those.
+pub fn start(base: usize, wanted: u64) -> u64 {
+    let status = |s| w32(base + STATUS, s);
+    status(0); // reset
+    status(ACKNOWLEDGE);
+    status(ACKNOWLEDGE | DRIVER);
+    // Features: 64 bits, read 32 at a time.
+    let mut offered = 0u64;
+    for half in 0..2 {
+        w32(base + DEVICE_FEATURES_SEL, half);
+        offered |= (r32(base + DEVICE_FEATURES) as u64) << (32 * half);
+    }
+    let accepted = offered & wanted;
+    for half in 0..2 {
+        w32(base + DRIVER_FEATURES_SEL, half);
+        w32(base + DRIVER_FEATURES, (accepted >> (32 * half)) as u32);
+    }
+    println!(
+        "virtio: features: the device offers {offered:#x}, we accept \
+         {accepted:#x}"
+    );
+    status(ACKNOWLEDGE | DRIVER | FEATURES_OK);
+    assert!(
+        r32(base + STATUS) & FEATURES_OK != 0,
+        "virtio: the device refused our features"
+    );
+    accepted
+}
+
+/// Hand the device queue number `index`: a frame with its three
+/// tables. Returns the frame and the most entries the device allows.
+pub fn add_queue(base: usize, index: u32) -> (usize, usize) {
+    w32(base + QUEUE_SEL, index);
+    let max = r32(base + QUEUE_SIZE_MAX) as usize;
+    assert!(max >= QUEUE, "virtio: queue {index} is too small");
+    w32(base + QUEUE_SIZE, QUEUE as u32);
+    // RAM is mapped at its own address, so a frame's address is also
+    // the physical address the device needs.
+    let ring = frame::alloc().expect("no frame for the virtqueue");
+    w64(base + QUEUE_DESC, ring);
+    w64(base + QUEUE_DRIVER, ring + AVAIL);
+    w64(base + QUEUE_DEVICE, ring + USED);
+    w32(base + QUEUE_READY, 1);
+    (ring, max)
+}
+
+/// The last step: the driver is ready, requests may come.
+pub fn ready(base: usize) {
+    let all = ACKNOWLEDGE | DRIVER | FEATURES_OK | DRIVER_OK;
+    w32(base + STATUS, all);
 }
 
 /// The disk's size, in sectors.
@@ -348,7 +379,7 @@ fn request(sector: u64, mut buf: Buf) -> Result<(), Error> {
 }
 
 /// The used ring's index: how many requests the device has finished.
-fn used_index(ring: usize) -> u16 {
+pub fn used_index(ring: usize) -> u16 {
     fence(Ordering::SeqCst);
     // SAFETY: the used ring's idx, at byte 2 of the used ring.
     unsafe { ((ring + USED + 2) as *const u16).read_volatile() }

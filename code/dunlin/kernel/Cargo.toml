@@ -1,6 +1,6 @@
 [package]
 name = "dunlin"
-version = "0.9.0"
+version = "0.10.0"
 edition.workspace = true
 license.workspace = true
 
@@ -12,6 +12,11 @@ bench = false
 [dependencies]
 elf = { path = "../elf" }   # chapter 7: reading program files
 fs = { path = "../fs" }     # chapter 8: the filesystem's layout
+# Chapter 10: TCP/IP, from a library. Only what dunlin uses: Ethernet
+# frames, IPv4, TCP and ICMP sockets, on the kernel heap.
+smoltcp = { version = "=0.14.0", default-features = false, features = [
+    "alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-icmp",
+] }
 
 # `cargo run --features NAME` switches these on (all off by default).
 [features]
@@ -41,3 +46,5 @@ hello-user = []             # chapter 6's cargo run: two programs
 fork-cost = []              # chapter 7: time fork+exec+exit+wait
 disk-demo = []              # chapter 8: read sector 0, write sector 1
 disk-cost = []              # chapter 8: time reads and writes
+frame-demo = []             # chapter 10: one frame by hand (ARP)
+ping = []                   # chapter 10: ping the gateway at boot

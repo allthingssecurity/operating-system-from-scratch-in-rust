@@ -11,9 +11,11 @@ use core::fmt::{self, Write};
 
 // The numbers Linux gives these calls on riscv64
 // (include/uapi/asm-generic/unistd.h).
+const DUP3: usize = 24;
 const OPENAT: usize = 56;
 const CLOSE: usize = 57;
 const GETDENTS64: usize = 61;
+const PIPE2: usize = 59;
 const LSEEK: usize = 62;
 const READ: usize = 63;
 const WRITE: usize = 64;
@@ -65,6 +67,21 @@ pub fn close(fd: usize) -> isize {
 /// Read up to `buf.len()` bytes: how many came (0 at the end).
 pub fn read(fd: usize, buf: &mut [u8]) -> isize {
     syscall(READ, [fd, buf.as_mut_ptr() as usize, buf.len(), 0])
+}
+
+/// Chapter 9: make `new` stand for what `old` stands for.
+pub fn dup3(old: usize, new: usize) -> isize {
+    syscall(DUP3, [old, new, 0, 0])
+}
+
+/// Chapter 9: a new pipe: Ok((its read end, its write end)).
+pub fn pipe() -> Result<(usize, usize), isize> {
+    let mut fds = [0i32; 2];
+    let r = syscall(PIPE2, [fds.as_mut_ptr() as usize, 0, 0, 0]);
+    if r < 0 {
+        return Err(r);
+    }
+    Ok((fds[0] as usize, fds[1] as usize))
 }
 
 /// Move the file's offset; whence 0 = from the start, 2 = the end.
@@ -178,6 +195,13 @@ impl Args {
         self.argc == 0
     }
 
+    /// Argument `i` as the C string it is on the stack.
+    pub fn get_c(&self, i: usize) -> &'static CStr {
+        assert!(i < self.argc);
+        // SAFETY: as in `get`.
+        unsafe { CStr::from_ptr(*self.argv.add(i)) }
+    }
+
     /// Argument `i` (0 is the program's name), or "" if it is not text.
     pub fn get(&self, i: usize) -> &'static str {
         assert!(i < self.argc);
@@ -255,15 +279,69 @@ impl Write for Line {
     }
 }
 
-pub fn _print(args: fmt::Arguments) {
+/// Format one line and write it to `fd` (chapter 9: 1 or 2).
+pub fn _print(fd: usize, args: fmt::Arguments) {
     let mut line = Line::new();
     let _ = line.write_fmt(args);
-    write(1, &line.buf[..line.len]);
+    write(fd, &line.buf[..line.len]);
 }
 
 #[macro_export]
 macro_rules! print {
-    ($($arg:tt)*) => { $crate::_print(format_args!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::_print(1, format_args!($($arg)*)) };
+}
+
+/// Chapter 9: to descriptor 2, standard error.
+#[macro_export]
+macro_rules! eprintln {
+    ($($arg:tt)*) => {
+        $crate::_print(2, format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// Chapter 9: read a descriptor a line at a time, through a buffer,
+/// so that a program makes one `read` per buffer, not per byte.
+pub struct Lines {
+    fd: usize,
+    buf: [u8; 512],
+    start: usize,
+    end: usize,
+}
+
+impl Lines {
+    pub fn new(fd: usize) -> Lines {
+        Lines {
+            fd,
+            buf: [0; 512],
+            start: 0,
+            end: 0,
+        }
+    }
+
+    /// The next line, without its '\n', copied into `out` (cut short
+    /// if it is longer). None at the end of the input.
+    pub fn next<'a>(&mut self, out: &'a mut [u8]) -> Option<&'a [u8]> {
+        let mut len = 0;
+        loop {
+            if self.start == self.end {
+                let n = read(self.fd, &mut self.buf);
+                if n <= 0 {
+                    // The end: a last line without '\n' still counts.
+                    return (len > 0).then_some(&out[..len]);
+                }
+                (self.start, self.end) = (0, n as usize);
+            }
+            let byte = self.buf[self.start];
+            self.start += 1;
+            if byte == b'\n' {
+                return Some(&out[..len]);
+            }
+            if len < out.len() {
+                out[len] = byte;
+                len += 1;
+            }
+        }
+    }
 }
 
 #[macro_export]

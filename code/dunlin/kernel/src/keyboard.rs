@@ -13,19 +13,26 @@ pub struct Key {
     pub at: u64,
 }
 
-/// Keys not yet taken: a ring of 16. The handler takes this lock too,
-/// so tasks take it with interrupts off.
+/// Keys not yet taken: a ring of RING. The handler takes this lock
+/// too, so tasks take it with interrupts off.
 struct Keys {
-    ring: [Key; 16],
+    ring: [Key; RING],
     first: usize,
     len: usize,
 }
 
+/// Chapter 9: 256, not 16, so a whole command line typed or pasted
+/// at once fits while the shell is busy.
+const RING: usize = 256;
+
 static KEYS: SpinLock<Keys> = SpinLock::new(Keys {
-    ring: [Key { byte: 0, at: 0 }; 16],
+    ring: [Key { byte: 0, at: 0 }; RING],
     first: 0,
     len: 0,
 });
+
+/// Chapter 9: Ctrl-P prints the process list, whoever is reading.
+const CTRL_P: u8 = 0x10;
 
 /// The task blocked in `wait`, or NOBODY.
 static WAITER: AtomicUsize = AtomicUsize::new(NOBODY);
@@ -35,15 +42,19 @@ const NOBODY: usize = usize::MAX;
 pub fn on_interrupt() {
     let mut uart = Uart::new(UART0);
     while let Some(byte) = uart.get() {
+        if byte == CTRL_P {
+            crate::process::list(); // chapter 9: who is doing what
+            continue;
+        }
         let mut keys = KEYS.lock_irq();
-        if keys.len < 16 {
-            let at = (keys.first + keys.len) % 16;
+        if keys.len < RING {
+            let at = (keys.first + keys.len) % RING;
             keys.ring[at] = Key {
                 byte,
                 at: timer::now(),
             };
             keys.len += 1;
-        } // a 17th key before anyone looks is dropped
+        } // a key past RING before anyone looks is dropped
     }
     let waiter = WAITER.swap(NOBODY, Relaxed);
     if waiter != NOBODY {
@@ -58,7 +69,7 @@ pub fn take() -> Option<Key> {
         return None;
     }
     let key = keys.ring[keys.first];
-    keys.first = (keys.first + 1) % 16;
+    keys.first = (keys.first + 1) % RING;
     keys.len -= 1;
     Some(key)
 }

@@ -4,11 +4,11 @@
 //! exit ends it, and wait clears it away.
 
 use crate::exec;
+use crate::fd::{self, File};
 use crate::lock::SpinLock;
-use crate::open::Open;
 use crate::trap::{self, SPP, TrapFrame};
 use crate::{csr, files, paging, println, sched, space, trace};
-use alloc::vec::Vec;
+use alloc::{string::String, sync::Arc, vec::Vec};
 
 /// One process's record.
 struct Process {
@@ -16,7 +16,7 @@ struct Process {
     parent: usize, // 0 for the first: the kernel started it
     task: usize,   // its task in the scheduler
     exit_code: Option<i32>, // Some once it has ended
-    files: Vec<Option<Open>>, // chapter 8: its open files, from 3 on
+    files: fd::Table, // chapter 9: its descriptors, 0 to 15
 }
 
 struct Table {
@@ -38,7 +38,7 @@ impl Table {
             parent,
             task,
             exit_code: None,
-            files: Vec::new(),
+            files: Default::default(),
         });
         pid
     }
@@ -78,12 +78,6 @@ pub fn parent() -> usize {
     TABLE.lock_irq().get(me).map_or(0, |p| p.parent)
 }
 
-/// Chapter 8: the running process's table of open files.
-pub fn files<T>(f: impl FnOnce(&mut Vec<Option<Open>>) -> T) -> T {
-    let me = current().expect("not a process");
-    f(&mut TABLE.lock_irq().get(me).unwrap().files)
-}
-
 /// A program's name for the scheduler, which keeps `&'static str`s:
 /// the last part of its path, kept once per distinct name.
 fn intern(path: &[u8]) -> &'static str {
@@ -121,7 +115,11 @@ pub fn start_first(path: &str, args: &[&str]) -> usize {
     // Interrupts off: the task must not run before it has a pid.
     let were_on = trap::interrupts_off();
     let task = sched::spawn_frame(name, loaded.root, frame);
-    TABLE.lock().add(0, task);
+    let mut t = TABLE.lock();
+    let pid = t.add(0, task);
+    // Chapter 9: descriptors 0, 1 and 2 are the console (fd.rs).
+    t.get(pid).unwrap().files = fd::console_table();
+    drop(t);
     trap::restore_interrupts(were_on);
     task
 }
@@ -160,7 +158,8 @@ pub fn fork(frame: &TrapFrame, flags: usize, stack: usize) -> isize {
     let task = sched::spawn_frame(name, child_root, child);
     let mut t = TABLE.lock();
     let pid = t.add(me, task);
-    // Chapter 8: the child starts with a copy of the open-file table.
+    // The child starts with a copy of the descriptor table: the same
+    // open files (chapter 9: Arc clones, so the offsets are shared).
     let files = t.get(me).unwrap().files.clone();
     t.get(pid).unwrap().files = files;
     drop(t);
@@ -251,11 +250,11 @@ pub fn exit(code: i32) -> ! {
     sched::set_program(id, name, paging::root());
     paging::switch_to(paging::root()); // off the table we free next
     let freed = space::free(root);
-    let wake = {
+    let (wake, files) = {
         let mut t = TABLE.lock();
         let p = t.get(me).unwrap();
         p.exit_code = Some(code);
-        p.files.clear(); // chapter 8: its files are closed
+        let files = core::mem::take(&mut p.files);
         let parent = p.parent;
         // Orphans: children of an ended process now belong to init.
         let mut orphans = false;
@@ -268,8 +267,11 @@ pub fn exit(code: i32) -> ! {
         } else {
             None
         };
-        [t.get(parent).map(|p| p.task), init]
+        ([t.get(parent).map(|p| p.task), init], files)
     };
+    // Chapter 9: close every descriptor, outside the table's lock (a
+    // pipe's last write end wakes its reader).
+    drop(files);
     if trace::on("proc") {
         println!("[trace proc] pid {me} exit({code}): {freed} frames freed");
     }
@@ -320,4 +322,53 @@ pub fn wait(pid: isize, status: usize) -> isize {
         return EFAULT;
     }
     child.pid as isize
+}
+
+/// Chapter 9: the open file behind descriptor `fd` of this process.
+pub fn file(fd: usize) -> Option<Arc<File>> {
+    let me = current().expect("not a process");
+    let mut t = TABLE.lock_irq();
+    t.get(me).unwrap().files.get(fd)?.clone()
+}
+
+/// Put `file` in the lowest free slot of this process's table and
+/// return its number, or None if all slots are taken.
+pub fn install(file: Arc<File>) -> Option<usize> {
+    let me = current().expect("not a process");
+    let mut t = TABLE.lock_irq();
+    let files = &mut t.get(me).unwrap().files;
+    let fd = files.iter().position(|f| f.is_none())?;
+    files[fd] = Some(file);
+    Some(fd)
+}
+
+/// Put `file` (or nothing) in slot `fd` and hand back what was there,
+/// for the caller to drop once the table's lock is free.
+pub fn replace(fd: usize, file: Option<Arc<File>>) -> Option<Arc<File>> {
+    let me = current().expect("not a process");
+    let mut t = TABLE.lock_irq();
+    core::mem::replace(&mut t.get(me).unwrap().files[fd], file)
+}
+
+/// Ctrl-P: every process, its state and its open descriptors. Called
+/// from the keyboard's interrupt, so every lock it takes is one that
+/// is only ever held with interrupts off.
+pub fn list() {
+    let t = TABLE.lock();
+    println!();
+    for p in &t.list {
+        let state = match (p.exit_code, sched::state(p.task)) {
+            (Some(_), _) => "zombie",
+            (None, s) => s.name(),
+        };
+        let (name, ..) = sched::task(p.task);
+        let mut fds = String::new();
+        for (fd, file) in p.files.iter().enumerate() {
+            if let Some(file) = file {
+                let what = file.describe();
+                fds += &alloc::format!(" {fd}={what}");
+            }
+        }
+        println!("pid {} {name:<9} {state:<8}{fds}", p.pid);
+    }
 }

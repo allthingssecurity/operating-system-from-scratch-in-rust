@@ -3,10 +3,15 @@
 //! `ecall`, and finds the answer in a0. The numbers are the ones Linux
 //! uses on RISC-V (its include/uapi/asm-generic/unistd.h).
 
-use crate::open::{self, CLOSE, FSTAT, GETDENTS64, LSEEK, OPENAT, READ};
+use crate::open::{self, FSTAT, GETDENTS64, LSEEK, OPENAT};
 use crate::trap::TrapFrame;
-use crate::{print, println, process, sched, trace, user};
+use crate::{print, println, process, sched, sysfile, trace, user};
 
+// Chapter 9: file descriptors and pipes.
+pub const DUP3: usize = 24;
+pub const CLOSE: usize = 57;
+pub const PIPE2: usize = 59;
+pub const READ: usize = 63;
 pub const WRITE: usize = 64;
 pub const EXIT: usize = 93;
 pub const SCHED_YIELD: usize = 124;
@@ -27,14 +32,20 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
     let r = &frame.regs; // x10..x17 are a0..a7
     let (n, a0, a1, a2) = (r[17], r[10], r[11], r[12]);
     let id = sched::current();
+    let proc = process::current();
     let (name, result) = match n {
+        // Chapter 9: a process reads and writes through its descriptor
+        // table; a chapter 6 task (no process) has only the console.
+        WRITE if proc.is_some() => ("write", sysfile::write(a0, a1, a2)),
         WRITE => ("write", write(a0, a1, a2)),
+        READ if proc.is_some() => ("read", sysfile::read(a0, a1, a2)),
+        CLOSE if proc.is_some() => ("close", sysfile::close(a0)),
+        DUP3 if proc.is_some() => ("dup3", sysfile::dup3(a0, a1, a2)),
+        PIPE2 if proc.is_some() => ("pipe2", sysfile::pipe2(a0, a1)),
         // Chapter 8: files.
         OPENAT => ("openat", open::openat(a0 as isize, a1, a2)),
-        CLOSE => ("close", open::close(a0)),
         GETDENTS64 => ("getdents64", open::getdents64(a0, a1, a2)),
         LSEEK => ("lseek", open::lseek(a0, a1 as isize, a2)),
-        READ => ("read", open::read(a0, a1, a2)),
         FSTAT => ("fstat", open::fstat(a0, a1)),
         EXIT => exit(id, a0 as i32),
         SCHED_YIELD => {
@@ -49,42 +60,58 @@ pub fn dispatch(frame: &mut TrapFrame) -> isize {
         _ => ("unknown", NO_SUCH_CALL),
     };
     if trace::on("sys") {
+        // Chapter 9: a process by its PID, as strace would.
+        let who = match proc {
+            Some(pid) => alloc::format!("pid {pid}"),
+            None => alloc::format!("task {id}"),
+        };
         match n {
             WRITE => println!(
-                "[trace sys] task {id} write({a0}, {a1:#x}, {a2}) = {result}"
+                "[trace sys] {who} write({a0}, {a1:#x}, {a2}) = {result}"
             ),
             SCHED_YIELD | GETPID => {
-                println!("[trace sys] task {id} {name}() = {result}")
+                println!("[trace sys] {who} {name}() = {result}")
             }
+            DUP3 => {
+                println!("[trace sys] {who} dup3({a0}, {a1}, {a2}) = {result}")
+            }
+            PIPE2 => {
+                println!("[trace sys] {who} pipe2({a0:#x}, {a1}) = {result}")
+            }
+            CLONE => {
+                println!("[trace sys] {who} clone({a0}, {a1:#x}) = {result}")
+            }
+            EXECVE => println!("[trace sys] {who} execve({a0:#x}) = {result}"),
+            WAIT4 => println!(
+                "[trace sys] {who} wait4({}, {a1:#x}) = {result}",
+                a0 as isize
+            ),
             OPENAT => {
                 let (_, root, ..) = sched::task(id);
                 let path = crate::space::read_str(root, a1, 256);
                 let path = path.unwrap_or_default();
                 let path = core::str::from_utf8(&path).unwrap_or("?");
                 println!(
-                    "[trace sys] task {id} openat({}, \"{path}\", {a2:#o}) \
+                    "[trace sys] {who} openat({}, \"{path}\", {a2:#o}) \
                      = {result}",
                     a0 as isize
                 )
             }
-            CLOSE => println!("[trace sys] task {id} close({a0}) = {result}"),
+            CLOSE => println!("[trace sys] {who} close({a0}) = {result}"),
             READ | GETDENTS64 | LSEEK | FSTAT => println!(
-                "[trace sys] task {id} {name}({a0}, {a1:#x}, {a2}) = {result}"
+                "[trace sys] {who} {name}({a0}, {a1:#x}, {a2}) = {result}"
             ),
-            _ => println!("[trace sys] task {id} call {n} = {result}"),
+            _ => println!("[trace sys] {who} call {n} = {result}"),
         }
     }
     result
 }
 
-/// write(1, buf, len): put `len` bytes from the program's `buf` on the
-/// console. Chapter 8: any other number is an open file's.
+/// write(1, buf, len) from a chapter 6 task, which is not a process
+/// and has no descriptors: put the bytes on the console.
 fn write(to: usize, buf: usize, len: usize) -> isize {
     if to != 1 {
-        if process::current().is_none() {
-            return BAD_TARGET; // not a process: it has no open files
-        }
-        return open::write(to, buf, len);
+        return BAD_TARGET;
     }
     match user::read(buf, len, print::bytes) {
         Ok(()) => len as isize,
@@ -94,11 +121,14 @@ fn write(to: usize, buf: usize, len: usize) -> isize {
 
 /// exit(code): the program is done. Its task never runs again.
 fn exit(id: usize, code: i32) -> ! {
+    if let Some(pid) = process::current() {
+        if trace::on("sys") {
+            println!("[trace sys] pid {pid} exit({code})");
+        }
+        process::exit(code); // chapter 7: its parent hears of it in wait
+    }
     if trace::on("sys") {
         println!("[trace sys] task {id} exit({code})");
-    }
-    if process::current().is_some() {
-        process::exit(code); // chapter 7: its parent hears of it in wait
     }
     let (name, ..) = sched::task(id);
     println!("user: task {id} ({name}) exited with code {code}");

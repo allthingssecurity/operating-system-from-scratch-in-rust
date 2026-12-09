@@ -10,10 +10,12 @@
 
 extern crate alloc; // Box, Vec and String, on top of our heap
 
+mod console;
 mod csr;
 mod demos;
 mod dtb;
 mod exec;
+mod fd;
 mod files;
 mod finisher;
 mod frame;
@@ -24,6 +26,7 @@ mod memory;
 mod open;
 mod paging;
 mod panic;
+mod pipe;
 mod plic;
 mod print;
 mod process;
@@ -33,6 +36,7 @@ mod sched;
 mod selftest;
 mod space;
 mod syscall;
+mod sysfile;
 mod task;
 mod timer;
 mod trace;

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "dunlin"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "elf",
  "fs",
@@ -20,4 +20,4 @@ version = "0.8.0"
 
 [[package]]
 name = "user"
-version = "0.8.0"
+version = "0.9.0"

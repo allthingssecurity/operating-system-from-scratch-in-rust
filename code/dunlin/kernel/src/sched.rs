@@ -176,6 +176,11 @@ pub fn wake(id: usize) {
     }
 }
 
+/// Chapter 9: is task `id` running, ready, blocked or done?
+pub fn state(id: usize) -> State {
+    SCHED.lock_irq().tasks[id].state
+}
+
 pub fn current() -> usize {
     SCHED.lock_irq().current
 }

@@ -1,35 +1,30 @@
-//! Open files: each process keeps a small table of the files it has
-//! opened, and openat answers with a number for one of them, starting
-//! at 3 (1 is still the console, as in chapter 6). read, write, lseek,
-//! fstat, getdents64 and close name the file by that number. The calls
+//! Open files: openat finds a file on the disk and puts it in the
+//! process's descriptor table (chapter 9: fd.rs); read, write, lseek,
+//! fstat and getdents64 on a file name it by that number. The calls
 //! and numbers are Linux's on RISC-V.
 
+use crate::fd::File;
+use crate::lock::SpinLock;
 use crate::{files, process, sched, space};
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 use fs::{BLOCK, DIR, FILE};
 
 pub const OPENAT: usize = 56;
-pub const CLOSE: usize = 57;
 pub const GETDENTS64: usize = 61;
 pub const LSEEK: usize = 62;
-pub const READ: usize = 63;
 pub const FSTAT: usize = 80;
 
 /// One open file: which inode, where the next read or write starts,
 /// and what the process said it would do with it.
 #[derive(Clone, Copy)]
 pub struct Open {
-    inode: u32,
+    pub inode: u32,
     offset: usize,
     can_read: bool,
     can_write: bool,
     append: bool, // every write goes to the end
 }
 
-/// The numbers of open files start here; 1 is the console.
-const FIRST: usize = 3;
-/// At most this many open files per process.
-const MAX_OPEN: usize = 16;
 /// At most this many bytes per read or write call.
 const MAX_IO: usize = 64 * 1024;
 
@@ -73,14 +68,22 @@ fn root() -> usize {
     sched::task(sched::current()).1
 }
 
-/// The open file behind `fd`, if there is one.
+/// The open file behind `fd`, if it is a file on the disk.
+/// (Chapter 9: the descriptor table holds every kind; fd.rs.)
 fn get(fd: usize) -> Option<Open> {
-    let i = fd.checked_sub(FIRST)?;
-    process::files(|t| t.get(i).copied().flatten())
+    match &*process::file(fd)? {
+        File::Disk(open) => Some(*open.lock_irq()),
+        _ => None,
+    }
 }
 
+/// Store its new offset: every descriptor for it sees the change.
 fn set(fd: usize, open: Open) {
-    process::files(|t| t[fd - FIRST] = Some(open));
+    if let Some(file) = process::file(fd)
+        && let File::Disk(o) = &*file
+    {
+        *o.lock_irq() = open;
+    }
 }
 
 /// openat(dirfd, path, flags, mode): open (or create) the file at
@@ -133,35 +136,16 @@ pub fn openat(dirfd: isize, path: usize, flags: usize) -> isize {
     {
         return errno(e);
     }
-    // The lowest free slot.
-    process::files(|t| {
-        let i = match t.iter().position(|o| o.is_none()) {
-            Some(i) => i,
-            None if t.len() < MAX_OPEN => {
-                t.push(None);
-                t.len() - 1
-            }
-            None => return EMFILE,
-        };
-        t[i] = Some(open);
-        (FIRST + i) as isize
-    })
-}
-
-pub fn close(fd: usize) -> isize {
-    let Some(i) = fd.checked_sub(FIRST) else {
-        return EBADF;
-    };
-    process::files(|t| match t.get_mut(i) {
-        Some(slot @ Some(_)) => {
-            *slot = None;
-            0
-        }
-        _ => EBADF,
-    })
+    // Chapter 9: the lowest free descriptor, 0 to 15.
+    let file = Arc::new(File::Disk(SpinLock::new(open)));
+    match process::install(file) {
+        Some(fd) => fd as isize,
+        None => EMFILE,
+    }
 }
 
 /// read(fd, buf, count): from the file's offset on; 0 at the end.
+/// (Chapter 9: sysfile.rs sends here the descriptors for a file.)
 pub fn read(fd: usize, buf: usize, count: usize) -> isize {
     let Some(mut open) = get(fd) else {
         return EBADF;
@@ -187,8 +171,8 @@ pub fn read(fd: usize, buf: usize, count: usize) -> isize {
     n as isize
 }
 
-/// write(fd, buf, count) to an open file (syscall.rs keeps 1, the
-/// console).
+/// write(fd, buf, count) to an open file (chapter 9: sysfile.rs
+/// sends here the descriptors that stand for one).
 pub fn write(fd: usize, buf: usize, count: usize) -> isize {
     let Some(mut open) = get(fd) else {
         return EBADF;

@@ -1,15 +1,17 @@
 //! dunlin's self-tests: with `--features selftest` they run at boot,
 //! reported in one fixed line, then QEMU exits with the result.
 
+use crate::fd::File;
 use crate::frame::{self, FRAME};
 use crate::lock::{SleepLock, SpinLock};
 use crate::paging::{self, R, U, W, X};
+use crate::pipe::{self, Pipe};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
 use crate::{
     exec, finisher, heap, print, println, sched, space, timer, trap, user,
     virtio,
 };
-use alloc::{boxed::Box, format, vec::Vec};
+use alloc::{boxed::Box, format, sync::Arc, vec, vec::Vec};
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -44,6 +46,13 @@ const TESTS: &[(&str, fn())] = &[
     ("argv_is_on_the_new_stack", argv_is_on_the_new_stack),
     ("virtio_slots_are_mapped", virtio_slots_are_mapped),
     ("sleep_lock_sleeps_and_wakes", sleep_lock_sleeps_and_wakes),
+    ("pipe_keeps_bytes_in_order", pipe_keeps_bytes_in_order),
+    ("pipe_wraps_around_its_ring", pipe_wraps_around_its_ring),
+    (
+        "pipe_without_writers_is_at_end",
+        pipe_without_writers_is_at_end,
+    ),
+    ("pipe_without_readers_refuses", pipe_without_readers_refuses),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -343,4 +352,48 @@ fn sleep_lock_sleeps_and_wakes() {
     });
     sched::wait(&[t1, t2]);
     assert_eq!(RAN.load(Relaxed), 1234);
+}
+
+// Chapter 9: pipes, used from the kernel (no process needed).
+
+fn pipe_keeps_bytes_in_order() {
+    let p = Pipe::new();
+    assert!(p.write(b"hello, ").is_ok() && p.write(b"pipe").is_ok());
+    assert_eq!(p.counts(), (11, 1, 1)); // 11 bytes waiting, both ends
+    let mut out = [0u8; 16];
+    assert_eq!(p.read(&mut out), 11);
+    assert_eq!(&out[..11], b"hello, pipe");
+}
+
+fn pipe_wraps_around_its_ring() {
+    let p = Pipe::new();
+    let a: Vec<u8> = (0..3000u32).map(|i| i as u8).collect();
+    let mut out = vec![0u8; 3000];
+    for _ in 0..3 {
+        // The second and third rounds cross the end of the 4 KiB ring.
+        assert_eq!(p.write(&a).ok(), Some(3000));
+        assert_eq!(p.read(&mut out), 3000);
+        assert!(out == a);
+    }
+    assert_eq!(pipe::SIZE, 4096);
+}
+
+fn pipe_without_writers_is_at_end() {
+    let p = Arc::new(Pipe::new());
+    let (r, w) = (File::PipeRead(p.clone()), File::PipeWrite(p.clone()));
+    assert!(p.write(b"last").is_ok());
+    drop(w); // the only write end: closed
+    let mut out = [0u8; 8];
+    assert_eq!(p.read(&mut out), 4); // what was written still comes
+    assert_eq!(p.read(&mut out), 0); // then the end, without sleeping
+    drop(r);
+    assert_eq!(p.counts(), (0, 0, 0));
+}
+
+fn pipe_without_readers_refuses() {
+    let p = Arc::new(Pipe::new());
+    let w = File::PipeWrite(p.clone());
+    drop(File::PipeRead(p.clone())); // nobody will ever read
+    assert!(p.write(b"lost").is_err());
+    drop(w);
 }

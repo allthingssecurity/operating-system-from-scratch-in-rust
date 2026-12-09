@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Boot dunlin and type into its shell, the way a person would: wait for
+# each `dunlin$ ` prompt, then type the next line and Enter (\r, what a
+# terminal sends). Used by run.sh.
+#   session.sh PROFILE FEATURES LINE...
+# PROFILE is debug or release; FEATURES a cargo feature list or "".
+# A LINE may also be an action: `@sleep S` (wait S seconds), `@raw TEXT`
+# (type TEXT now, printf %b escapes, no Enter, no prompt wait) or
+# `@stop` (end QEMU: for a shell that hangs). The console log goes to
+# code/dunlin/target/session.log; QEMU's exit code is this script's.
+set -uo pipefail
+trap '' PIPE # typing to a QEMU that has ended is not an error here
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../lab/env.sh"
+cd "$here/../dunlin"
+profile=$1 features=$2
+shift 2
+flags=() dir=debug
+[[ $profile == release ]] && flags+=(--release) && dir=release
+[[ -n $features ]] && flags+=(--features "$features")
+cargo build --quiet ${flags[@]+"${flags[@]}"} || exit 1
+# This build's user programs into the folder mkfs copies: cargo may
+# have kept the other profile's there (build.rs runs only when it must).
+bins=target/user/riscv64gc-unknown-none-elf/$dir
+for f in "$bins"/*; do
+    [[ -f $f && $(head -c 4 "$f" | od -An -c | tr -d ' ') == 177ELF ]] &&
+        cp "$f" target/files/bin/
+done
+# A fresh disk every time (chapter 8's mkfs), so every session starts
+# from the same files.
+(cd ../dunlin-host && cargo run --quiet -- ../dunlin/target/disk.img \
+    ../dunlin/target/files) >target/mkfs.log || exit 1
+log=target/session.log fifo=target/session.in
+rm -f "$log" "$fifo" "$log.timeout"
+mkfifo "$fifo"
+# shellcheck disable=SC2086
+$QEMU $QEMU_FLAGS -global virtio-mmio.force-legacy=false \
+    -drive file=target/disk.img,if=none,format=raw,id=disk \
+    -device virtio-blk-device,drive=disk \
+    -kernel "target/riscv64gc-unknown-none-elf/$dir/dunlin" \
+    <"$fifo" >"$log" 2>&1 &
+qemu=$!
+exec 3>"$fifo" # our end of QEMU's input; opening it waits for QEMU
+# The watchdog: dunlin ends QEMU itself; if not, kill it.
+(sleep "$QEMU_TIMEOUT" && kill "$qemu" && touch "$log.timeout") \
+    >/dev/null 2>&1 &
+watchdog=$!
+prompts() { tr -d '\r' <"$log" 2>/dev/null | grep -o 'dunlin\$ ' | wc -l; }
+n=0
+for line in "$@"; do
+    case $line in
+    @sleep\ *) sleep "${line#@sleep }" ;;
+    @raw\ *) printf '%b' "${line#@raw }" >&3 ;;
+    @stop) kill "$qemu" 2>/dev/null ;;
+    *)
+        n=$((n + 1))
+        until [[ $(prompts) -ge $n ]]; do
+            kill -0 "$qemu" 2>/dev/null || break
+            sleep 0.1
+        done
+        printf '%b\r' "$line" >&3
+        ;;
+    esac
+done
+code=0
+wait "$qemu" || code=$?
+exec 3>&-
+{ kill "$watchdog" && wait "$watchdog"; } 2>/dev/null || true
+rm -f "$fifo"
+[[ -e $log.timeout ]] && echo "[stopped by the watchdog after $QEMU_TIMEOUT s]" >>"$log"
+exit "$code"

@@ -1,0 +1,38 @@
+# ch09: pipe throughput, producer 16 | consumer typed into dsh, five boots of each build (from results/raw/ch09-run-mac.txt).
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, 2026-12-08
+# QEMU flags as in ch09-run-mac.txt (TCG, no -icount: the time CSR follows the Mac's clock). consumer times from its first byte to the end; MB = 10^6 bytes.
+== debug: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 560 ms, 29.9 MB/s
+== debug: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 567 ms, 29.5 MB/s
+== debug: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 561 ms, 29.8 MB/s
+== debug: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 560 ms, 29.9 MB/s
+== debug: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 564 ms, 29.7 MB/s
+== release: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 155 ms, 107.9 MB/s
+== release: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 154 ms, 108.7 MB/s
+== release: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 156 ms, 107.4 MB/s
+== release: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 159 ms, 105.0 MB/s
+== release: producer 16 | consumer
+consumer: 16777216 bytes in 4096 reads
+consumer: 156 ms, 107.3 MB/s
+
+# 16,777,216 bytes in 4096 reads on every run.
+# debug:   ms 560 560 561 564 567 -> median 561 (560 to 567); MB/s 29.5 29.7 29.8 29.9 29.9 -> median 29.8 (29.5 to 29.9); 561 ms / 4096 = 137 us per 4 KiB
+# release: ms 154 155 156 156 159 -> median 156 (154 to 159); MB/s 105.0 107.3 107.4 107.9 108.7 -> median 107.4 (105.0 to 108.7); 156 ms / 4096 = 38 us per 4 KiB
+# debug / release: 561 / 156 = 3.6

@@ -168,3 +168,52 @@ pub fn read_str(root: usize, va: usize, max: usize) -> Result<Vec<u8>, ()> {
     }
     Err(()) // no 0 byte within `max`
 }
+
+/// Chapter 9: copy `len` bytes between the program's address `va`
+/// and the kernel's `buf`, a page at a time: into `buf` if `need` is
+/// R, out of it if W. Every page is checked first, so on Err nothing
+/// was copied.
+fn copy_bytes(
+    root: usize,
+    va: usize,
+    buf: *mut u8,
+    len: usize,
+    need: usize,
+) -> Result<(), ()> {
+    let end = va.checked_add(len).filter(|&e| e <= END).ok_or(())?;
+    let mut page = va & !(FRAME - 1);
+    while page < end {
+        user::user_frame(root, page, need).ok_or(())?;
+        page += FRAME;
+    }
+    let mut done = 0;
+    while done < len {
+        let at = va + done;
+        let f = user::user_frame(root, at, need).ok_or(())?;
+        let offset = at & (FRAME - 1);
+        let n = (FRAME - offset).min(len - done);
+        let user = (f + offset) as *mut u8;
+        // SAFETY: the program's own page (checked above), mapped at its
+        // own address; `buf` is the kernel's: the two do not overlap.
+        unsafe {
+            let kernel = buf.add(done);
+            if need == W {
+                core::ptr::copy_nonoverlapping(kernel, user, n);
+            } else {
+                core::ptr::copy_nonoverlapping(user, kernel, n);
+            }
+        }
+        done += n;
+    }
+    Ok(())
+}
+
+/// The program's bytes at `va`, into `buf`.
+pub fn copy_in(root: usize, va: usize, buf: &mut [u8]) -> Result<(), ()> {
+    copy_bytes(root, va, buf.as_mut_ptr(), buf.len(), R)
+}
+
+/// `buf`, into the program's bytes at `va`.
+pub fn copy_out(root: usize, va: usize, buf: &[u8]) -> Result<(), ()> {
+    copy_bytes(root, va, buf.as_ptr() as *mut u8, buf.len(), W)
+}

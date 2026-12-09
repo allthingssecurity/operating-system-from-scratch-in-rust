@@ -53,6 +53,19 @@ pub enum State {
     Free,    // chapter 7: done and cleared away; the slot can be reused
 }
 
+impl State {
+    /// For chapter 9's process list.
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Ready => "ready",
+            State::Running => "running",
+            State::Blocked => "blocked",
+            State::Done => "done",
+            State::Free => "free",
+        }
+    }
+}
+
 pub struct Task {
     pub name: &'static str,
     pub state: State,

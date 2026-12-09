@@ -40,6 +40,8 @@ fn main() {
     let _ = fs::remove_dir_all(&files);
     copy(&workspace.join("files"), &files);
     fs::create_dir_all(files.join("bin")).unwrap();
+    // Chapter 9: an empty /tmp, for the shell's `> /tmp/x`.
+    fs::create_dir_all(files.join("tmp")).unwrap();
     for entry in fs::read_dir(&bins).unwrap() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap_or_default();

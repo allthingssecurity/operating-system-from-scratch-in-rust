@@ -1,0 +1,100 @@
+# ch02: a backtrace of the deliberate bug. Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew), rustc 1.100.1, 2026-12-08
+# Terminal 1, in code/dunlin:  cargo run --features demo-bug -- -s -S   (QEMU waits for a debugger on port 1234)
+# Terminal 2, in code/dunlin:  lldb target/riscv64gc-unknown-none-elf/debug/dunlin
+# lldb-2103.0.34.407 (Xcode Command Line Tools). Commands typed one by one; recorded from a command file. Exact output.
+
+## LLDB
+(lldb) gdb-remote 1234
+Process 1 stopped
+* thread #1, stop reason = signal SIGTRAP
+       frame #0: 0x0000000000001000 
+->  0x1000: auipc  t0, 0x0
+    0x1004: addi   a2, t0, 0x28
+    0x1008: csrr   a0, mhartid
+    0x100c: ld     a1, 0x20(t0)
+Target 0: (dunlin) stopped.
+(lldb) breakpoint set --func-regex rust_begin_unwind
+Breakpoint 1: where = dunlin`__rustc::rust_begin_unwind + 8 at panic.rs:9:16, address = 0x00000000802009ca
+(lldb) continue
+warning: This version of LLDB has no plugin for the language "rust". Inspection of frame variables will be limited.
+Process 1 resuming
+Process 1 stopped
+* thread #1, stop reason = breakpoint 1.1
+       frame #0: 0x00000000802009ca dunlin`__rustc::rust_begin_unwind(info=0x0000000080206688) at panic.rs:9:16
+   6   	
+   7   	#[panic_handler]
+   8   	fn panic(info: &PanicInfo) -> ! {
+-> 9   	    match info.location() {
+    	               ^
+   10  	        Some(at) => {
+   11  	            println!("panic at {}:{}:{}", at.file(), at.line(), at.column())
+   12  	        }
+Target 0: (dunlin) stopped.
+(lldb) bt
+* thread #1, stop reason = breakpoint 1.1
+   * frame #0: 0x00000000802009ca dunlin`__rustc::rust_begin_unwind(info=0x0000000080206688) at panic.rs:9:16
+     frame #1: 0x00000000802013ac dunlin`core::panicking::panic_fmt at panicking.rs:80:14
+     frame #2: 0x0000000080201366 dunlin`core::panicking::panic_bounds_check at panicking.rs:271:5
+     frame #3: 0x000000008020041e dunlin`dunlin::show_line_status(lsr='`') at main.rs:65:20
+     frame #4: 0x0000000080200526 dunlin`kmain at main.rs:38:9
+     frame #5: 0x0000000080200010 dunlin`_start + 16
+     frame #6: 0x000000008000ecb2 
+     frame #7: 0x0000000080000920 
+(lldb) frame select 3
+frame #3: 0x000000008020041e dunlin`dunlin::show_line_status(lsr='`') at main.rs:65:20
+   62  	#[allow(clippy::needless_range_loop)]
+   63  	fn show_line_status(lsr: u8) {
+   64  	    for bit in 0..=LSR_BITS.len() {
+-> 65  	        let name = LSR_BITS[bit];
+    	                   ^
+   66  	        if lsr >> bit & 1 == 1 {
+   67  	            println!("  bit {bit}: {name}");
+   68  	        }
+(lldb) frame variable bit
+(unsigned long) bit = 8
+(lldb) continue
+Process 1 resuming
+Process 1 exited with status = 1 (0x00000001)
+# Terminal 1 after the last 'continue':
+Boot HART MEDELEG         : 0x0000000000f0b509
+dunlin 0.2.0
+uart: ns16550a at 0x10000000, line status 0x60
+  bit 5: transmit register empty
+  bit 6: transmitter empty
+panic at kernel/src/main.rs:65:20
+  index out of bounds: the len is 8 but the index is 8
+
+## The same session with chapter 1's linker script (which discarded .eh_frame): LLDB's backtrace stops in core
+(lldb) bt
+* thread #1, stop reason = breakpoint 1.1
+   * frame #0: 0x00000000802009ca dunlin`__rustc::rust_begin_unwind(info=0x00000000802062f8) at panic.rs:9:16
+     frame #1: 0x00000000802013ac dunlin`core::panicking::panic_fmt at panicking.rs:80:14
+     frame #2: 0x0000000080201366 dunlin`core::panicking::panic_bounds_check at panicking.rs:271:5
+(lldb) frame select 3
+error: Frame index (3) out of range.
+
+## riscv64-elf-gdb (GNU gdb (GDB) 18.1, Homebrew); gdb-multiarch on Linux. Commands echoed with a leading +
+# Terminal 2:  riscv64-elf-gdb target/riscv64gc-unknown-none-elf/debug/dunlin
++target remote :1234
+0x0000000000001000 in ?? ()
++break dunlin::panic::panic
+Breakpoint 1 at 0x802009ca: file kernel/src/panic.rs, line 9.
++continue
+
+Breakpoint 1, dunlin::panic::panic (info=0x80206688) at kernel/src/panic.rs:9
+9	    match info.location() {
++backtrace
+#0  dunlin::panic::panic (info=0x80206688) at kernel/src/panic.rs:9
+#1  0x00000000802013ac in core::panicking::panic_fmt () at library/core/src/panicking.rs:80
+#2  0x0000000080201366 in core::panicking::panic_bounds_check () at library/core/src/panicking.rs:271
+#3  0x000000008020041e in dunlin::show_line_status (lsr=96) at kernel/src/main.rs:65
+#4  0x0000000080200526 in dunlin::kmain () at kernel/src/main.rs:38
+#5  0x0000000080200010 in _start ()
+Backtrace stopped: frame did not save the PC
++frame 3
+#3  0x000000008020041e in dunlin::show_line_status (lsr=96) at kernel/src/main.rs:65
+65	        let name = LSR_BITS[bit];
++print bit
+$1 = 8
++continue
+[Inferior 1 (process 1) exited with code 01]

@@ -1,0 +1,27 @@
+# ch02: cargo run, normal boot and the deliberate bug. Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew), rustc 1.100.1, 2026-12-08
+# In code/dunlin (a git worktree of the repository at what became tag ch02). Exact output; home path replaced with ~; the firmware's banner cut where marked [...].
+$ cargo run
+   Compiling dunlin v0.2.0 (~/projects/os-book-ch02/code/dunlin/kernel)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running `qemu-system-riscv64 -machine virt -nographic -bios default -m 128M -smp 1 -kernel target/riscv64gc-unknown-none-elf/debug/dunlin`
+
+OpenSBI v1.5.1
+[... the rest of the firmware's banner ...]
+Boot HART MEDELEG         : 0x0000000000f0b509
+dunlin 0.2.0
+uart: ns16550a at 0x10000000, line status 0x60
+$ cargo run --features demo-bug; echo "exit code: $?"
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running `qemu-system-riscv64 -machine virt -nographic -bios default -m 128M -smp 1 -kernel target/riscv64gc-unknown-none-elf/debug/dunlin`
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+[... the rest of the firmware's banner ...]
+Boot HART MEDELEG         : 0x0000000000f0b509
+dunlin 0.2.0
+uart: ns16550a at 0x10000000, line status 0x60
+  bit 5: transmit register empty
+  bit 6: transmitter empty
+panic at kernel/src/main.rs:65:20
+  index out of bounds: the len is 8 but the index is 8
+exit code: 1

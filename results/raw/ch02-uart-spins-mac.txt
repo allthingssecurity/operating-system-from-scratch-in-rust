@@ -1,0 +1,9 @@
+# ch02: how often Uart::put waits for the ready bit on QEMU. Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew), rustc 1.100.1, 2026-12-08
+# A scratch copy of code/dunlin at ch02 with a counter added inside put's wait loop, and kmain printing 200 lines of
+# 69 characters plus "
+" (14,200 bytes) before reading the counter. Not part of dunlin.
+# Run 1: output piped into grep.  Run 2: output piped into a reader that sleeps 2 s before reading.
+spins: 0
+spins: 0
+# QEMU hw/char/serial.c (v10.1.3) serial_xmit(): THRE is set again as soon as qemu_chr_fe_write() has taken the byte;
+# it stays clear only when the host side returns EAGAIN, and then QEMU retries from a watch callback.

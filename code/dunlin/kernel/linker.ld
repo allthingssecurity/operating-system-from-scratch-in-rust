@@ -11,13 +11,13 @@ SECTIONS
         *(.text .text.*)      /* then the rest of our code */
     }
     .rodata : { *(.rodata .rodata.*) }  /* constants, such as "hello\n" */
+    /* How to step back from each function to its caller: a debugger
+       needs these tables to print a backtrace. */
+    .eh_frame : { *(.eh_frame) }
     .data : { *(.data .data.*) *(.sdata .sdata.*) }  /* variables */
     .bss : { *(.bss .bss.*) *(.sbss .sbss.*) }  /* zeroed variables */
 
     . = ALIGN(16);
     . = . + 16K;              /* 16 KiB of stack, which grows down... */
     stack_top = .;            /* ...from here */
-
-    /* Tables for unwinding after a panic; ours stops instead. */
-    /DISCARD/ : { *(.eh_frame .eh_frame_hdr) }
 }

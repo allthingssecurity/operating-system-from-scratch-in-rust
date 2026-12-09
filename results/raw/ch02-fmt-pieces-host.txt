@@ -1,0 +1,17 @@
+# ch02: which pieces core::fmt hands to write_str. Mac (Apple M4 Pro, macOS 27.2.1), rustc 1.100.1 host build (same core::fmt), 2026-12-08
+# A write_str that prints each piece it receives (Debug format). Same shape as dunlin's println!: write!(w, "{}\n", format_args!(...)).
+# write!(W, "{}\n", format_args!("lsr = {lsr:#04x}"))   with lsr: u8 = 0x60 (through black_box)
+"lsr = "
+"0x"
+"60"
+"\n"
+# write!(W, "uart: ns16550a at {:#x}, line status {:#04x}\n", 0x1000_0000usize, 0x60u8)
+"uart: ns16550a at "
+"0x"
+"10000000"
+", line status "
+"0x"
+"60"
+"\n"
+# write!(W, "x = {}\n", 5): the compiler folds a literal argument into the text, so one piece:
+"x = 5\n"

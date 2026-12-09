@@ -1,11 +1,17 @@
-//! dunlin, chapter 1: the only program on the machine. It prints "hello"
-//! on the console and switches the machine off.
+//! dunlin, chapter 2: prints with `println!`, and when something goes
+//! wrong it says what and where, then stops QEMU with a failure code.
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
 
-use core::arch::{asm, global_asm};
-use core::panic::PanicInfo;
+mod finisher;
+mod panic;
+mod print;
+mod selftest;
+mod uart;
+
+use core::arch::global_asm;
+use uart::{UART0, Uart};
 
 // Our first instructions. The firmware jumps here (linker.ld puts
 // `.text.entry` at 0x8020_0000) with the stack pointer still in its own
@@ -18,44 +24,47 @@ global_asm!(
     "    call kmain",       // run Rust code; kmain never returns
 );
 
-/// The console device of QEMU's `virt` machine (hw/riscv/virt.c): a byte
-/// stored at this address appears in the terminal that runs QEMU.
-const CONSOLE: *mut u8 = 0x1000_0000 as *mut u8;
-
 #[unsafe(no_mangle)]
 extern "C" fn kmain() -> ! {
-    for &byte in b"hello\n" {
-        // SAFETY: 0x1000_0000 is the console's data address on `virt`,
-        // and the firmware has already set the device up, so a store
-        // there sends one byte and changes nothing else.
-        unsafe { CONSOLE.write_volatile(byte) };
+    println!("dunlin {}", env!("CARGO_PKG_VERSION"));
+    let lsr = Uart::new(UART0).line_status();
+    println!("uart: ns16550a at {UART0:#x}, line status {lsr:#04x}");
+    if cfg!(feature = "demo-bad-instruction") {
+        // SAFETY: none, on purpose: `unimp` is an instruction the
+        // RISC-V specification promises will never be valid.
+        unsafe { core::arch::asm!("unimp") };
     }
-    shutdown()
+    if cfg!(feature = "demo-bug") {
+        show_line_status(lsr);
+    }
+    if cfg!(feature = "selftest") {
+        selftest::run();
+    }
+    finisher::exit(0)
 }
 
-/// Ask the firmware to switch the machine off; QEMU then exits.
-fn shutdown() -> ! {
-    // The firmware's System Reset service: "SRST" (0x5352_5354) in a7,
-    // function 0 in a6, then a0 = 0 (shut down) and a1 = 0 (no reason).
-    // SAFETY: `ecall` jumps into the firmware, which reads these four
-    // registers, writes an answer to a0 and a1, and touches nothing of ours.
-    unsafe {
-        asm!(
-            "ecall",
-            in("a7") 0x5352_5354usize,
-            in("a6") 0usize,
-            inout("a0") 0usize => _,
-            inout("a1") 0usize => _,
-        );
-    }
-    loop {
-        core::hint::spin_loop(); // not reached if the shutdown worked
-    }
-}
+/// Names of the line status register's eight bits, bit 0 first
+/// (NS16550A data sheet).
+const LSR_BITS: [&str; 8] = [
+    "data ready",
+    "overrun",
+    "parity error",
+    "framing error",
+    "break",
+    "transmit register empty",
+    "transmitter empty",
+    "error in fifo",
+];
 
-#[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    loop {
-        core::hint::spin_loop(); // nowhere to report it yet: stop here
+/// Print the name of every bit that is set in `lsr`. The bug: `..=`
+/// also visits bit 8, which does not exist. (Clippy points at this
+/// loop; we silence it because the bug is the point.)
+#[allow(clippy::needless_range_loop)]
+fn show_line_status(lsr: u8) {
+    for bit in 0..=LSR_BITS.len() {
+        let name = LSR_BITS[bit];
+        if lsr >> bit & 1 == 1 {
+            println!("  bit {bit}: {name}");
+        }
     }
 }

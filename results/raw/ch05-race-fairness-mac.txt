@@ -1,0 +1,36 @@
+# ch05: --features demo-race booted 5 times, then --features fairness 3 times (nice 19), outside run.sh; the race lines and the tables only.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount: the time CSR follows the Mac's clock). One time count = 100 ns (10 MHz).
+race: no lock: 2000000 adds, counter = 1666855, lost 333145
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 13 times
+race: no lock: 2000000 adds, counter = 1734144, lost 265856
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 16 times
+race: no lock: 2000000 adds, counter = 1729657, lost 270343
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 15 times
+race: no lock: 2000000 adds, counter = 1709174, lost 290826
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 10 times
+race: no lock: 2000000 adds, counter = 1633979, lost 366021
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 14 times
+fairness: 199 ticks
+task    turns  time on CPU   share
+main       69         1 ms    0.0 %
+A          68       663 ms   33.1 %
+B          67       670 ms   33.5 %
+C          67       664 ms   33.2 %
+fairness: 199 ticks
+task    turns  time on CPU   share
+main       69         1 ms    0.0 %
+A          68       665 ms   33.2 %
+B          67       667 ms   33.3 %
+C          67       665 ms   33.2 %
+fairness: 199 ticks
+task    turns  time on CPU   share
+main       69         1 ms    0.0 %
+A          68       671 ms   33.5 %
+B          67       670 ms   33.5 %
+C          67       657 ms   32.8 %

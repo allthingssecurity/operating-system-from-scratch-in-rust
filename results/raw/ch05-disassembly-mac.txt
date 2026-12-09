@@ -1,0 +1,109 @@
+# ch05: riscv64-elf-gdb 18.1 disassembly of the demo-race build (debug), 2026-12-08, Mac (Apple M4 Pro, macOS 27.2.1), rustc 1.100.1.
+# Command: riscv64-elf-gdb -batch -ex "disassemble 'dunlin::demos::add_racy'" -ex "disassemble 'core::sync::atomic::Atomic<u32>::swap'" target/riscv64gc-unknown-none-elf/debug/dunlin
+Dump of assembler code for function _RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy:
+   0x00000000802047c2 <+0>:	addi	sp,sp,-96
+   0x00000000802047c4 <+2>:	sd	ra,88(sp)
+   0x00000000802047c6 <+4>:	auipc	a0,0xd
+   0x00000000802047ca <+8>:	addi	a0,a0,-1606 # 0x80211180 <_RNvNtCseH2QwwkLu58_6dunlin5demos7COUNTER>
+   0x00000000802047ce <+12>:	sd	a0,80(sp)
+   0x00000000802047d0 <+14>:	sd	a0,40(sp)
+   0x00000000802047d2 <+16>:	lui	a0,0xf4
+   0x00000000802047d6 <+20>:	addi	a1,a0,576 # 0xf4240
+   0x00000000802047da <+24>:	li	a0,0
+   0x00000000802047dc <+26>:	auipc	ra,0x3
+   0x00000000802047e0 <+30>:	jalr	-1584(ra) # 0x802071ac <_RNvXNtNtNtCsfYV5rd8Ts1A_4core4iter6traits7collectINtNtNtB8_3ops5range5RangeyENtB2_12IntoIterator9into_iterCseH2QwwkLu58_6dunlin>
+   0x00000000802047e4 <+34>:	sd	a0,24(sp)
+   0x00000000802047e6 <+36>:	sd	a1,32(sp)
+   0x00000000802047e8 <+38>:	j	0x802047ea <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+40>
+   0x00000000802047ea <+40>:	addi	a0,sp,24
+   0x00000000802047ec <+42>:	auipc	ra,0x3
+   0x00000000802047f0 <+46>:	jalr	-1410(ra) # 0x8020726a <_RNvXs4_NtNtCsfYV5rd8Ts1A_4core4iter5rangeINtNtNtB9_3ops5range5RangeyENtNtNtB7_6traits8iterator8Iterator4nextCseH2QwwkLu58_6dunlin>
+   0x00000000802047f4 <+50>:	li	a1,1
+   0x00000000802047f6 <+52>:	bne	a0,a1,0x8020482c <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+106>
+   0x00000000802047fa <+56>:	j	0x802047fc <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+58>
+   0x00000000802047fc <+58>:	auipc	a0,0xd
+   0x0000000080204800 <+62>:	addi	a0,a0,-1660 # 0x80211180 <_RNvNtCseH2QwwkLu58_6dunlin5demos7COUNTER>
+   0x0000000080204804 <+66>:	sd	a0,8(sp)
+   0x0000000080204806 <+68>:	sd	a0,48(sp)
+   0x0000000080204808 <+70>:	sd	a0,56(sp)
+   0x000000008020480a <+72>:	auipc	a1,0x8
+   0x000000008020480e <+76>:	addi	a2,a1,1710 # 0x8020ceb8
+   0x0000000080204812 <+80>:	li	a1,8
+   0x0000000080204814 <+82>:	auipc	ra,0x3
+   0x0000000080204818 <+86>:	jalr	1974(ra) # 0x80207fca <_RNvNvNtCsfYV5rd8Ts1A_4core3ptr13read_volatile18precondition_checkCseH2QwwkLu58_6dunlin>
+   0x000000008020481c <+90>:	ld	a0,8(sp)
+   0x000000008020481e <+92>:	ld	a1,0(a0)
+   0x0000000080204820 <+94>:	addi	a0,a1,1
+   0x0000000080204824 <+98>:	sd	a0,16(sp)
+   0x0000000080204826 <+100>:	bltu	a0,a1,0x8020485c <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+154>
+   0x000000008020482a <+104>:	j	0x80204832 <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+112>
+   0x000000008020482c <+106>:	ld	ra,88(sp)
+   0x000000008020482e <+108>:	addi	sp,sp,96
+   0x0000000080204830 <+110>:	ret
+   0x0000000080204832 <+112>:	ld	a1,16(sp)
+   0x0000000080204834 <+114>:	auipc	a0,0xd
+   0x0000000080204838 <+118>:	addi	a0,a0,-1716 # 0x80211180 <_RNvNtCseH2QwwkLu58_6dunlin5demos7COUNTER>
+   0x000000008020483c <+122>:	sd	a0,0(sp)
+   0x000000008020483e <+124>:	sd	a0,64(sp)
+   0x0000000080204840 <+126>:	sd	a1,72(sp)
+   0x0000000080204842 <+128>:	auipc	a1,0x8
+   0x0000000080204846 <+132>:	addi	a2,a1,1702 # 0x8020cee8
+   0x000000008020484a <+136>:	li	a1,8
+   0x000000008020484c <+138>:	auipc	ra,0x3
+   0x0000000080204850 <+142>:	jalr	1978(ra) # 0x80208006 <_RNvNvNtCsfYV5rd8Ts1A_4core3ptr14write_volatile18precondition_checkCseH2QwwkLu58_6dunlin>
+   0x0000000080204854 <+146>:	ld	a1,0(sp)
+   0x0000000080204856 <+148>:	ld	a0,16(sp)
+   0x0000000080204858 <+150>:	sd	a0,0(a1)
+   0x000000008020485a <+152>:	j	0x802047ea <_RNvNtCseH2QwwkLu58_6dunlin5demos8add_racy+40>
+   0x000000008020485c <+154>:	auipc	a0,0x8
+   0x0000000080204860 <+158>:	addi	a0,a0,1652 # 0x8020ced0
+   0x0000000080204864 <+162>:	auipc	ra,0x5
+   0x0000000080204868 <+166>:	jalr	26(ra) # 0x8020987e <_RNvNtNtCsfYV5rd8Ts1A_4core9panicking11panic_const24panic_const_add_overflow>
+End of assembler dump.
+Dump of assembler code for function _RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin:
+   0x0000000080206458 <+0>:	addi	sp,sp,-64
+   0x000000008020645a <+2>:	sd	a0,8(sp)
+   0x000000008020645c <+4>:	mv	a3,a1
+   0x000000008020645e <+6>:	sd	a3,16(sp)
+   0x0000000080206460 <+8>:	sd	a0,40(sp)
+   0x0000000080206462 <+10>:	sw	a1,48(sp)
+   0x0000000080206464 <+12>:	sb	a2,55(sp)
+   0x0000000080206468 <+16>:	sd	a0,56(sp)
+   0x000000008020646a <+18>:	sd	a2,24(sp)
+   0x000000008020646c <+20>:	ld	a0,24(sp)
+   0x000000008020646e <+22>:	slli	a1,a0,0x3
+   0x0000000080206472 <+26>:	auipc	a0,0x7
+   0x0000000080206476 <+30>:	addi	a0,a0,1014 # 0x8020d868
+   0x000000008020647a <+34>:	add	a0,a0,a1
+   0x000000008020647c <+36>:	ld	a0,0(a0)
+   0x000000008020647e <+38>:	jr	a0
+   0x0000000080206480 <+40>:	unimp
+   0x0000000080206482 <+42>:	ld	a0,16(sp)
+   0x0000000080206484 <+44>:	ld	a1,8(sp)
+   0x0000000080206486 <+46>:	amoswap.w	a0,a0,(a1)
+   0x000000008020648a <+50>:	sw	a0,36(sp)
+   0x000000008020648c <+52>:	j	0x802064be <_RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin+102>
+   0x000000008020648e <+54>:	ld	a0,16(sp)
+   0x0000000080206490 <+56>:	ld	a1,8(sp)
+   0x0000000080206492 <+58>:	amoswap.w.rl	a0,a0,(a1)
+   0x0000000080206496 <+62>:	sw	a0,36(sp)
+   0x0000000080206498 <+64>:	j	0x802064be <_RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin+102>
+   0x000000008020649a <+66>:	ld	a0,16(sp)
+   0x000000008020649c <+68>:	ld	a1,8(sp)
+   0x000000008020649e <+70>:	amoswap.w.aq	a0,a0,(a1)
+   0x00000000802064a2 <+74>:	sw	a0,36(sp)
+   0x00000000802064a4 <+76>:	j	0x802064be <_RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin+102>
+   0x00000000802064a6 <+78>:	ld	a0,16(sp)
+   0x00000000802064a8 <+80>:	ld	a1,8(sp)
+   0x00000000802064aa <+82>:	amoswap.w.aqrl	a0,a0,(a1)
+   0x00000000802064ae <+86>:	sw	a0,36(sp)
+   0x00000000802064b0 <+88>:	j	0x802064be <_RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin+102>
+   0x00000000802064b2 <+90>:	ld	a0,16(sp)
+   0x00000000802064b4 <+92>:	ld	a1,8(sp)
+   0x00000000802064b6 <+94>:	amoswap.w.aqrl	a0,a0,(a1)
+   0x00000000802064ba <+98>:	sw	a0,36(sp)
+   0x00000000802064bc <+100>:	j	0x802064be <_RNvMsQ_NtNtCsfYV5rd8Ts1A_4core4sync6atomicINtB5_6AtomicmE4swapCseH2QwwkLu58_6dunlin+102>
+   0x00000000802064be <+102>:	lw	a0,36(sp)
+   0x00000000802064c0 <+104>:	addi	sp,sp,64
+   0x00000000802064c2 <+106>:	ret
+End of assembler dump.

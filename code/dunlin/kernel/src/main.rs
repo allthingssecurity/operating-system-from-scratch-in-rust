@@ -1,7 +1,8 @@
-//! dunlin, chapter 4: owns its memory. It reads the RAM's size from the
-//! device tree, hands out 4 KiB frames, turns on paging so that code
-//! cannot be written, and has a heap, so `Box` and `Vec` work. As in
-//! chapter 3, timer ticks and key presses arrive as interrupts.
+//! dunlin, chapter 5: many tasks. Each kernel task has its own stack;
+//! a context switch moves the CPU from one to another, and the timer's
+//! tick ends each turn, so no task can keep the CPU. Spin locks keep
+//! shared data whole. (Chapter 4's memory and chapter 3's traps are
+//! underneath.)
 
 #![no_std] // nothing runs below us, so there is no standard library
 #![no_main] // and nobody to call `main`: the firmware jumps to `_start`
@@ -9,18 +10,22 @@
 extern crate alloc; // Box, Vec and String, on top of our heap
 
 mod csr;
+mod demos;
 mod dtb;
 mod finisher;
 mod frame;
 mod heap;
 mod keyboard;
+mod lock;
 mod memory;
 mod paging;
 mod panic;
 mod plic;
 mod print;
 mod sbi;
+mod sched;
 mod selftest;
+mod task;
 mod timer;
 mod trap;
 mod uart;
@@ -75,32 +80,42 @@ extern "C" fn kmain(_cpu: usize, dtb: usize) -> ! {
     if cfg!(feature = "demo-bug") {
         show_line_status(lsr);
     }
-    if cfg!(feature = "selftest") {
-        selftest::run();
-    }
     if cfg!(feature = "trap-cost") {
         trap::measure(1_000_000);
         finisher::exit(0);
     }
+    sched::init(); // from here on, this code is task 0, "main"
     timer::start();
     Uart::new(UART0).enable_receive_interrupt();
     plic::enable(plic::UART0_IRQ);
     trap::enable_interrupts();
-    println!("interrupts on: a tick every second; type a few keys");
-    while timer::ticks() < 5 {
-        // SAFETY: wfi only pauses the CPU until an interrupt is pending.
-        unsafe { core::arch::asm!("wfi") }; // sleep until an interrupt
+    if cfg!(feature = "selftest") {
+        selftest::run();
     }
-    println!("5 ticks, stopping");
+    if cfg!(feature = "demo-one-thing") {
+        demos::one_thing();
+    } else if cfg!(feature = "demo-ab") {
+        demos::ab();
+    } else if cfg!(feature = "demo-hog") {
+        demos::hog(cfg!(feature = "preempt"));
+    } else if cfg!(feature = "fairness") {
+        demos::fairness();
+    } else if cfg!(feature = "switch-cost") {
+        demos::switch_cost();
+    } else if cfg!(feature = "demo-race") {
+        demos::race();
+    } else if cfg!(feature = "demo-deadlock") {
+        demos::deadlock();
+    } else {
+        demos::primes_and_keys();
+    }
     finisher::exit(0)
 }
 
 /// Store kmain's first instruction back where it is: a store to our
 /// own code, which changes nothing if it is allowed.
 fn write_to_code() {
-    // Round down to 4 bytes: a u32 access must be aligned, and kmain
-    // need not start on a multiple of 4 (compressed instructions).
-    let code = (kmain as *const () as usize & !3) as *mut u32;
+    let code = kmain as *const () as *mut u32;
     println!("demo: a store to kmain's code at {:#x}", code as usize);
     // SAFETY: none, on purpose: our code is not ours to write. (The
     // value is the one already there, so if the store works, the

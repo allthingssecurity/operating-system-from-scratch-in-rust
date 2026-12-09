@@ -59,6 +59,22 @@ pub fn enable_interrupts() {
     csr::set!("sstatus", 1 << 1); // SAFETY: stvec is set (init)
 }
 
+/// Keep interrupts out, and say whether they were let in before.
+pub fn interrupts_off() -> bool {
+    let old: usize;
+    // SAFETY: csrrci clears sstatus.SIE and reads the old value in one
+    // instruction, so no interrupt can slip in between the two.
+    unsafe { core::arch::asm!("csrrci {}, sstatus, 2", out(reg) old) };
+    old & 1 << 1 != 0
+}
+
+/// Put the switch back as `interrupts_off` found it.
+pub fn restore_interrupts(were_on: bool) {
+    if were_on {
+        enable_interrupts();
+    }
+}
+
 /// scause's top bit: 1 for an interrupt, 0 for an exception.
 const INTERRUPT: usize = 1 << 63;
 

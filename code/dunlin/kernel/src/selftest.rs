@@ -2,11 +2,13 @@
 //! reported in one fixed line, then QEMU exits with the result.
 
 use crate::frame::{self, FRAME};
+use crate::lock::SpinLock;
 use crate::paging::{self, R, W, X};
 use crate::uart::{LSR_THR_EMPTY, UART0, Uart};
-use crate::{finisher, heap, print, println, timer, trap};
+use crate::{finisher, heap, print, println, sched, timer, trap};
 use alloc::{boxed::Box, format, vec::Vec};
 use core::fmt::{self, Write};
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 const TESTS: &[(&str, fn())] = &[
     ("format_hex", format_hex),
@@ -27,6 +29,10 @@ const TESTS: &[(&str, fn())] = &[
     ("freed_block_is_reused", freed_block_is_reused),
     ("string_format", string_format),
     ("heap_grows_by_frames", heap_grows_by_frames),
+    ("yield_runs_another_task", yield_runs_another_task),
+    ("tasks_take_turns_in_order", tasks_take_turns_in_order),
+    ("spin_lock_guards_its_value", spin_lock_guards_its_value),
+    ("interrupts_off_and_back", interrupts_off_and_back),
 ];
 
 /// Run every test. A failing test panics, and the panic handler ends
@@ -171,4 +177,48 @@ fn heap_grows_by_frames() {
     assert!(heap::mapped() >= mapped + 64 * 1024);
     assert!(frame::free_count() <= free - 16);
     drop(big); // back on the 64 KiB free list, still mapped
+}
+
+static RAN: AtomicU64 = AtomicU64::new(0);
+
+fn yield_runs_another_task() {
+    let id = sched::spawn("t", || RAN.store(1, Relaxed));
+    sched::wait(&[id]); // main yields until t is done
+    assert_eq!(RAN.load(Relaxed), 1);
+}
+
+/// Three tasks each append their digit twice, yielding in between:
+/// round robin gives 1 2 3 1 2 3.
+fn tasks_take_turns_in_order() {
+    RAN.store(0, Relaxed);
+    let ids = [
+        sched::spawn("t1", || step(1)),
+        sched::spawn("t2", || step(2)),
+        sched::spawn("t3", || step(3)),
+    ];
+    sched::wait(&ids);
+    assert_eq!(RAN.load(Relaxed), 123_123);
+}
+
+fn step(digit: u64) {
+    for _ in 0..2 {
+        RAN.store(RAN.load(Relaxed) * 10 + digit, Relaxed);
+        sched::yield_now();
+    }
+}
+
+fn spin_lock_guards_its_value() {
+    let lock = SpinLock::new(1u64);
+    *lock.lock() += 1;
+    let guard = lock.lock();
+    assert_eq!(*guard, 2);
+}
+
+fn interrupts_off_and_back() {
+    let were_on = trap::interrupts_off();
+    assert!(were_on, "interrupts are on in the self-tests");
+    assert!(!trap::interrupts_off());
+    trap::restore_interrupts(were_on);
+    assert!(trap::interrupts_off());
+    trap::restore_interrupts(true);
 }

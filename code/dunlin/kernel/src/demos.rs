@@ -1,0 +1,239 @@
+//! Chapter 5's runs, one per cargo feature (see Cargo.toml).
+
+use crate::keyboard::{self, Key};
+use crate::lock::{self, SpinLock};
+use crate::println;
+use crate::sched::{self, set_preemption, spawn, wait, yield_now};
+use crate::timer::{self, TIMEBASE, busy, now};
+use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+
+/// A `time` count as seconds, for printing: 10285080 -> "1.028 s".
+fn secs(t: u64) -> (u64, u64) {
+    (t / TIMEBASE, t % TIMEBASE / 10_000)
+}
+
+/// The long job: count the primes below `n` the slow way.
+fn count_primes(n: u64) -> u64 {
+    (2..n)
+        .filter(|&k| (2..k).take_while(|d| d * d <= k).all(|d| k % d != 0))
+        .count() as u64
+}
+
+const PRIMES_BELOW: u64 = 300_000;
+
+/// Answer a key: say when it was typed and how long it waited.
+fn answer(key: Key) {
+    let t = now();
+    let (s, ms) = secs(key.at);
+    let c = if key.byte.is_ascii_graphic() {
+        key.byte as char
+    } else {
+        ' '
+    };
+    println!(
+        "key {:#04x} '{c}' typed at {s}.{ms:03} s, answered {} ms later",
+        key.byte,
+        (t - key.at) / 10_000
+    );
+}
+
+/// The wall: one thing at a time. A key typed during the long job
+/// waits until the job is over.
+pub fn one_thing() {
+    println!("main: counting primes below {PRIMES_BELOW}, then keys");
+    let n = count_primes(PRIMES_BELOW);
+    let (s, ms) = secs(now());
+    println!("main: {n} primes, done at {s}.{ms:03} s");
+    while let Some(key) = keyboard::take() {
+        answer(key);
+    }
+}
+
+/// The same two jobs as two tasks; the timer takes turns between them.
+pub fn primes_and_keys() {
+    set_preemption(true);
+    let job = spawn("primes", || {
+        let n = count_primes(PRIMES_BELOW);
+        let (s, ms) = secs(now());
+        println!("primes: {n} primes, done at {s}.{ms:03} s");
+    });
+    spawn("keys", || {
+        loop {
+            answer(keyboard::wait()); // sleeps until a key arrives
+        }
+    });
+    wait(&[job]);
+    sched::report();
+}
+
+/// Step 1: two tasks, one CPU, taking turns by hand.
+pub fn ab() {
+    let a = spawn("A", || letters("A"));
+    let b = spawn("B", || letters("B"));
+    wait(&[a, b]);
+}
+
+fn letters(name: &str) {
+    for i in 1..=3 {
+        println!("{name} {i}");
+        yield_now();
+    }
+}
+
+/// A task that never yields, with and without preemption.
+pub fn hog(preempt: bool) {
+    set_preemption(preempt);
+    println!("main: preemption {}", if preempt { "on" } else { "off" });
+    let a = spawn("A", || polite("A"));
+    let b = spawn("B", || polite("B"));
+    spawn("hog", || {
+        println!("hog: working, never yielding");
+        loop {
+            busy(1000);
+        }
+    });
+    wait(&[a, b]);
+    println!("main: A and B are done; the hog is still running");
+}
+
+fn polite(name: &str) {
+    for i in 1..=3 {
+        println!("{name} {i}");
+        busy(20); // 20 ms of work
+        yield_now();
+    }
+}
+
+/// Three tasks that never yield, for two seconds: who got how much?
+pub fn fairness() {
+    set_preemption(true);
+    let end = now() + 2 * TIMEBASE;
+    END.store(end, Relaxed);
+    let spin = || {
+        while now() < END.load(Relaxed) {
+            core::hint::spin_loop();
+        }
+    };
+    let ids = [spawn("A", spin), spawn("B", spin), spawn("C", spin)];
+    wait(&ids);
+    println!("fairness: {} ticks", timer::ticks());
+    sched::report();
+}
+
+static END: AtomicU64 = AtomicU64::new(0);
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// What a switch costs: yields with nobody else ready (no switch),
+/// then yields between main and one other task (two switches each).
+pub fn switch_cost() {
+    let n = 100_000;
+    let t0 = now();
+    for _ in 0..n {
+        yield_now();
+    }
+    let t1 = now();
+    let pong = spawn("pong", || {
+        while !STOP.load(Relaxed) {
+            yield_now();
+        }
+    });
+    yield_now(); // let pong start
+    let t2 = now();
+    for _ in 0..n {
+        yield_now();
+    }
+    let t3 = now();
+    STOP.store(true, Relaxed);
+    wait(&[pong]);
+    println!(
+        "switch cost: {n} yields, nobody else ready: {} counts",
+        t1 - t0
+    );
+    println!(
+        "switch cost: {n} yields to pong and back: {} counts",
+        t3 - t2
+    );
+}
+
+/// A counter two tasks add to, with no lock. (SAFETY, below: none.
+/// Two tasks use it at once; that is the bug this run shows.)
+struct Racy(UnsafeCell<u64>);
+// SAFETY: not sound, on purpose: see above.
+unsafe impl Sync for Racy {}
+static COUNTER: Racy = Racy(UnsafeCell::new(0));
+static LOCKED: SpinLock<u64> = SpinLock::new(0);
+const ADDS: u64 = 1_000_000;
+
+/// Load, add 1, store: three steps a tick can come between.
+fn add_racy() {
+    let c = COUNTER.0.get();
+    for _ in 0..ADDS {
+        // SAFETY: none (see Racy). volatile: do every load and store.
+        unsafe { c.write_volatile(c.read_volatile() + 1) };
+    }
+}
+
+fn add_locked() {
+    for _ in 0..ADDS {
+        *LOCKED.lock() += 1;
+    }
+}
+
+pub fn race() {
+    set_preemption(true);
+    let ids = [spawn("add1", add_racy), spawn("add2", add_racy)];
+    wait(&ids);
+    // SAFETY: both tasks are done; only main reads it now.
+    let got = unsafe { COUNTER.0.get().read_volatile() };
+    println!(
+        "race: no lock: {} adds, counter = {got}, lost {}",
+        2 * ADDS,
+        2 * ADDS - got
+    );
+    let ids = [spawn("add3", add_locked), spawn("add4", add_locked)];
+    wait(&ids);
+    let got = *LOCKED.lock();
+    println!(
+        "race: spin lock: {} adds, counter = {got}, lost {}",
+        2 * ADDS,
+        2 * ADDS - got
+    );
+    println!("race: a task found the lock taken {} times", lock::waits());
+}
+
+static X: SpinLock<()> = SpinLock::new(());
+static Y: SpinLock<()> = SpinLock::new(());
+
+/// Two tasks, two locks. `left` takes X then Y. `right` takes Y then
+/// X, or, with the lock-order feature, X then Y like `left`.
+pub fn deadlock() {
+    set_preemption(true);
+    let ids = [spawn("left", left), spawn("right", right)];
+    wait(&ids);
+    println!("main: left and right are done");
+}
+
+fn left() {
+    let _x = X.lock();
+    println!("left: has X, wants Y");
+    busy(50);
+    let _y = Y.lock();
+    println!("left: has X and Y");
+}
+
+fn right() {
+    if cfg!(feature = "lock-order") {
+        println!("right: wants X");
+        let _x = X.lock();
+        busy(50);
+        let _y = Y.lock();
+        println!("right: has X and Y");
+    } else {
+        let _y = Y.lock();
+        println!("right: has Y, wants X");
+        busy(50);
+        let _x = X.lock();
+        println!("right: has Y and X");
+    }
+}

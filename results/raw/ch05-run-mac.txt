@@ -1,0 +1,142 @@
+# ch05: code/ch05-tasks/run.sh (nice 10), every run the chapter quotes, in order.
+# Mac (Apple M4 Pro, macOS 27.2.1), QEMU 10.1.3 (Homebrew, OpenSBI v1.5.1), rustc 1.100.1, debug build, 2026-12-08
+# QEMU flags: -machine virt -nographic -bios default -m 128M -smp 1 (TCG, no -icount: the time CSR follows the Mac's clock). One time count = 100 ns (10 MHz).
+# Chapter 4's boot lines (memory, paging, heap) are cut by run.sh except in test.sh's run.
+== cargo run --features demo-one-thing
+dunlin 0.5.0
+main: counting primes below 300000, then keys
+main: 25997 primes, done at 4.309 s
+key 0x68 'h' typed at 0.982 s, answered 3327 ms later
+key 0x69 'i' typed at 1.988 s, answered 2322 ms later
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-ab
+dunlin 0.5.0
+A 1
+B 1
+A 2
+B 2
+A 3
+B 3
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-hog
+dunlin 0.5.0
+main: preemption off
+A 1
+B 1
+hog: working, never yielding
+[stopped by the watchdog after 5 s, expected hang]
+== cargo run --features demo-hog,preempt
+dunlin 0.5.0
+main: preemption on
+A 1
+B 1
+hog: working, never yielding
+A 2
+B 2
+A 3
+B 3
+main: A and B are done; the hog is still running
+[QEMU exit code 0, expected 0]
+== cargo run --features fairness
+dunlin 0.5.0
+fairness: 199 ticks
+task    turns  time on CPU   share
+main       69         2 ms    0.1 %
+A          68       659 ms   32.9 %
+B          67       664 ms   33.1 %
+C          67       674 ms   33.7 %
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-race
+dunlin 0.5.0
+race: no lock: 2000000 adds, counter = 1753174, lost 246826
+race: spin lock: 2000000 adds, counter = 2000000, lost 0
+race: a task found the lock taken 10 times
+[QEMU exit code 0, expected 0]
+== cargo run --features demo-deadlock
+dunlin 0.5.0
+left: has X, wants Y
+right: has Y, wants X
+[stopped by the watchdog after 5 s, expected hang]
+== cargo run --features demo-deadlock,lock-order
+dunlin 0.5.0
+left: has X, wants Y
+right: wants X
+left: has X and Y
+right: has X and Y
+main: left and right are done
+[QEMU exit code 0, expected 0]
+== cargo run
+dunlin 0.5.0
+key 0x68 'h' typed at 0.982 s, answered 5 ms later
+key 0x69 'i' typed at 1.990 s, answered 6 ms later
+primes: 25997 primes, done at 3.634 s
+task    turns  time on CPU   share
+main      357         2 ms    0.0 %
+primes    356      3555 ms   99.9 %
+keys        3         0 ms    0.0 %
+[QEMU exit code 0, expected 0]
+== test.sh
+dunlin 0.5.0
+uart: ns16550a at 0x10000000, line status 0x60
+traps: stvec = 0x80207d60 (trap_entry)
+memory: RAM 0x80000000..0x88000000 (128 MiB), device tree at 0x87e00000 (6084 bytes)
+frames: 32768 in all: 512 firmware, 26 dunlin, 2 device tree, 32228 free
+paging: 70 frames of page tables, root at 0x8021a000
+paging: on, satp = 0x800000000008021a
+paging: walk of 0x802051f0 (kmain): vpn 2 1 5, offset 0x1f0
+  level 2: table 0x8021a000 [  2] = 0x0000000020086c01
+  level 1: table 0x8021b000 [  1] = 0x0000000020087001
+  level 0: table 0x8021c000 [  5] = 0x00000000200814eb
+  -> frame 0x80205000 + offset = 0x802051f0, may r-x
+heap: Vec of 1000 squares at 0x2000000000, sum 333833500; Box at 0x2000002020 holds "dunlin"
+heap: 12 KiB mapped, 5 frames taken from the free list
+  page 0x2000000000 -> frame 0x80260000
+  page 0x2000001000 -> frame 0x80263000
+  page 0x2000002000 -> frame 0x80264000
+test format_hex ... ok
+test format_padding ... ok
+test full_buffer_is_an_error ... ok
+test uart_is_ready ... ok
+test finisher_codes ... ok
+test breakpoint_trap_returns ... ok
+test time_counts_up ... ok
+test frames_are_distinct_aligned_zeroed ... ok
+test freed_frame_comes_back ... ok
+test code_is_read_and_run_only ... ok
+test address_zero_is_not_mapped ... ok
+test box_and_vec ... ok
+test freed_block_is_reused ... ok
+test string_format ... ok
+test heap_grows_by_frames ... ok
+test yield_runs_another_task ... ok
+test tasks_take_turns_in_order ... ok
+test spin_lock_guards_its_value ... ok
+test interrupts_off_and_back ... ok
+selftest: 19 passed, 0 failed
+PASS: QEMU exit code 0
+== cargo run --features switch-cost
+dunlin 0.5.0
+switch cost: 100000 yields, nobody else ready: 1125030 counts
+switch cost: 100000 yields to pong and back: 3011210 counts
+[QEMU exit code 0, expected 0]
+== cargo run --features switch-cost
+dunlin 0.5.0
+switch cost: 100000 yields, nobody else ready: 1084600 counts
+switch cost: 100000 yields to pong and back: 2953890 counts
+[QEMU exit code 0, expected 0]
+== cargo run --features switch-cost
+dunlin 0.5.0
+switch cost: 100000 yields, nobody else ready: 1141480 counts
+switch cost: 100000 yields to pong and back: 2994160 counts
+[QEMU exit code 0, expected 0]
+== cargo run --features switch-cost
+dunlin 0.5.0
+switch cost: 100000 yields, nobody else ready: 1206700 counts
+switch cost: 100000 yields to pong and back: 3152630 counts
+[QEMU exit code 0, expected 0]
+== cargo run --features switch-cost
+dunlin 0.5.0
+switch cost: 100000 yields, nobody else ready: 1148990 counts
+switch cost: 100000 yields to pong and back: 3091330 counts
+[QEMU exit code 0, expected 0]
+ch05: OK

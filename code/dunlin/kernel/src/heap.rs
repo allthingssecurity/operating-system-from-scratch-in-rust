@@ -10,6 +10,7 @@
 
 use crate::frame::{self, FRAME};
 use crate::paging::{self, R, W};
+use crate::trap;
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
 
@@ -90,15 +91,22 @@ impl Heap {
     }
 }
 
+// Chapter 5: tasks allocate too, and a tick may switch tasks in the
+// middle of an allocation. With interrupts off, it cannot.
 unsafe impl GlobalAlloc for KernelHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: one user at a time (see `KernelHeap`).
-        unsafe { (*self.0.get()).alloc(layout) }
+        let were_on = trap::interrupts_off();
+        // SAFETY: one user at a time: one CPU, interrupts off.
+        let block = unsafe { (*self.0.get()).alloc(layout) };
+        trap::restore_interrupts(were_on);
+        block
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        let were_on = trap::interrupts_off();
         // SAFETY: as in `alloc`; Rust passes the block's own layout.
-        unsafe { (*self.0.get()).dealloc(block, layout) }
+        unsafe { (*self.0.get()).dealloc(block, layout) };
+        trap::restore_interrupts(were_on);
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "dunlin"
-version = "0.4.0"
+version = "0.5.0"
 edition.workspace = true
 license.workspace = true
 
@@ -18,3 +18,12 @@ demo-bad-access = []        # chapter 3: a read the CPU refuses
 trap-cost = []              # chapter 3: time a million empty traps
 demo-write-code = []        # chapter 4: a store to our own code
 mem-cost = []               # chapter 4: time frame and heap allocations
+demo-one-thing = []         # chapter 5: a long job delays a key's answer
+demo-ab = []                # chapter 5: two tasks take turns by hand
+demo-hog = []               # chapter 5: a task that never yields
+preempt = []                # ... with the timer ending each turn
+fairness = []               # chapter 5: three busy tasks, two seconds
+switch-cost = []            # chapter 5: time 100,000 yields
+demo-race = []              # chapter 5: a shared counter, then a lock
+demo-deadlock = []          # chapter 5: two locks, opposite order
+lock-order = []             # ... and the fix: one order for both

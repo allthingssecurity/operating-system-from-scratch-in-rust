@@ -10,9 +10,21 @@ The kernel is in `code/dunlin`. Each chapter's code is a git tag `chNN` (`ch01` 
 folder `code/chNN-*` with a README and a `run.sh` that boots dunlin in QEMU (`-machine virt`) and checks the
 output. Every chapter ran on a Mac and on Linux; `results/raw/` holds the outputs the book quotes.
 
-## Getting started
+## Prerequisites
 
-Install QEMU and Rust (https://rustup.rs), then:
+On macOS or Linux (tested on macOS on Apple silicon and Ubuntu 24.04 arm64):
+
+- **Build tools** (Rust needs the system linker `cc`): `xcode-select --install` on a Mac,
+  `sudo apt install build-essential` on Ubuntu or Debian.
+- **git**: comes with the Command Line Tools on a Mac; `sudo apt install git` on Linux.
+- **Rust** through rustup (https://rustup.rs); `code/dunlin/rust-toolchain.toml` makes rustup fetch the pinned
+  Rust 1.100.1 and the `riscv64gc-unknown-none-elf` target the first time you build.
+- **QEMU for RISC-V** (`qemu-system-riscv64`): `brew install qemu` on a Mac (Homebrew), `sudo apt install
+  qemu-system-misc` on Linux.
+
+The book's "Before you start" section walks through all of these from zero, with the real outputs and errors.
+
+## Getting started
 
 ```
 git clone https://github.com/allthingssecurity/operating-system-from-scratch-in-rust
